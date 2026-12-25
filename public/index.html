@@ -12,7 +12,7 @@
   * { box-sizing: border-box; }
   body { margin: 0; padding: 20px 12px; background: var(--bg); color: var(--text); font: 1rem/1.5 system-ui, sans-serif; }
   main { max-width: 480px; margin: auto; padding: 18px; background: var(--card); border-radius: 16px; }
-  header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+  header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; margin-bottom: 12px; }
   h1 { font-size: 1.1rem; margin: 0; white-space: nowrap; }
   @media (max-width: 420px) { header h1 { font-size: 1rem; } #cog { margin-right: -10px; } }
   h2 { font-size: .85rem; font-weight: 400; color: var(--dim); margin: 18px 0 8px; }
@@ -21,10 +21,12 @@
   button:disabled { cursor: not-allowed; color: var(--dim); border-color: transparent; background: var(--bg); }
   :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
   [hidden] { display: none !important; }
-  .tools { display: flex; align-items: center; gap: 4px; }
+  .tools { display: flex; align-items: center; gap: 4px; margin-left: auto; }
   #people { display: flex; align-items: center; gap: 4px; font-weight: 600; }
   #people svg { width: 20px; height: 20px; }
-  #paused { min-height: 32px; padding: 0 10px; border-radius: 16px; font-size: .75rem; white-space: nowrap; border-color: var(--warn); color: var(--warn); }
+  .pill { min-height: 32px; padding: 0 10px; border-radius: 16px; font-size: .75rem; white-space: nowrap; }
+  #paused { border-color: var(--warn); color: var(--warn); }
+  #waiting-count { background: var(--live); border-color: var(--live); color: #fff; }
   #cog { border: 0; min-height: 44px; width: 44px; padding: 0; display: grid; place-items: center; }
   #cog:hover { background: var(--bg); }
   #pic { position: relative; width: 100%; aspect-ratio: 16/9; padding: 0; border: 2px dashed var(--line); border-radius: 12px; overflow: hidden; display: grid; place-items: center; font-weight: 400; color: var(--dim); }
@@ -73,7 +75,8 @@
 <main>
   <header><h1>OBS Quick Show</h1><div class="tools">
     <span id="people" role="img" hidden><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7a4 4 0 1 0 8 0a4 4 0 1 0-8 0M3 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2M16 3.13a4 4 0 0 1 0 7.75M21 21v-2a4 4 0 0 0-3-3.85"/></svg><span id="count"></span></span>
-    <button id="paused" title="Click to unpause" hidden>Shared Link Paused</button>
+    <button id="waiting-count" class="pill" title="Go to images waiting for approval" hidden></button>
+    <button id="paused" class="pill" title="Click to unpause" hidden>Shared Link Paused</button>
     <button id="cog" aria-label="Settings" title="Settings" hidden><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 0 0-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 0 0-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 0 0-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 0 0-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 0 0 1.066-2.573c-.94-1.543.826-3.31 2.37-2.37c1 .608 2.296.07 2.572-1.065M9 12a3 3 0 1 0 6 0a3 3 0 0 0-6 0"/></svg></button>
   </div></header>
   <div id="stage">
@@ -111,7 +114,7 @@
   <div id="link-box" hidden>
     <input id="link" readonly aria-labelledby="link-title">
     <p><span id="using"></span></p>
-    <div class="row"><button id="approval"></button></div>
+    <div class="row"><button id="approval"></button><button id="chime" hidden></button></div>
   </div>
   <div class="row" id="link-acts"><button id="copy-link" data-copy="link" hidden>Copy link</button><button id="pause-link" hidden>Pause link</button><button id="new-link">Create link</button></div>
   <h2>Twitch account</h2>
@@ -138,6 +141,8 @@
   let problem = '';
   let waiting = { image: null, since: 0 };
   let tiles = '', cards = '';
+  let known; // images already waiting, so only new ones chime
+  let audio;
 
   // A proxy in front of the server answers with its own page when the server is down.
   function errorFrom(body) {
@@ -195,6 +200,24 @@
     armed = null;
     upload = { file, url: URL.createObjectURL(file) };
     send(upload);
+  }
+
+  // Browsers only allow sound after a click or key press on the page.
+  const wakeAudio = () => (localStorage.chime ? (audio ??= new AudioContext()).resume() : undefined);
+  addEventListener('click', wakeAudio);
+  addEventListener('keydown', wakeAudio);
+  function chime() {
+    if (!localStorage.chime || audio?.state !== 'running') return;
+    for (const [pitch, delay] of [[660, 0], [880, 0.15]]) {
+      const note = new OscillatorNode(audio, { frequency: pitch });
+      const volume = new GainNode(audio);
+      const at = audio.currentTime + delay;
+      volume.gain.setValueAtTime(0.15, at);
+      volume.gain.exponentialRampToValueAtTime(0.001, at + 0.4);
+      note.connect(volume).connect(audio.destination);
+      note.start(at);
+      note.stop(at + 0.4);
+    }
   }
 
   const peopleIcon = () => $('people').querySelector('svg').cloneNode(true);
@@ -308,6 +331,14 @@
       $('history').hidden = !s.images.length;
     }
     if (MOD) return;
+    if (known && s.pending.some((id) => !known.includes(id))) chime();
+    known = s.pending;
+    text('waiting-count', `${s.pending.length} waiting`);
+    $('waiting-count').hidden = !s.pending.length;
+    const title = (s.pending.length ? `(${s.pending.length}) ` : '') + 'OBS Quick Show';
+    if (document.title !== title) document.title = title;
+    $('chime').hidden = !s.modApproval;
+    text('chime', localStorage.chime ? 'Turn off chime' : 'Turn on chime');
     const url = `${location.origin}/o/${s.id}/${s.overlayKey}`;
     if ($('url').value !== url) $('url').value = url;
     const link = s.modKey ? `${location.origin}/mod/${s.id}/${s.modKey}` : '';
@@ -400,6 +431,14 @@
   $('new-link').onclick = () => change('/mod-link', { warning: state?.modKey && 'Regenerate the link? Everyone using the current link will be kicked off.' });
   $('pause-link').onclick = () => change('/mod-paused', { body: { paused: !state.modPaused } });
   $('approval').onclick = () => change('/mod-approval', { body: { approval: !state.modApproval } });
+  // Saved in this browser, so a phone can stay quiet while the PC chimes.
+  $('chime').onclick = async () => {
+    if (localStorage.chime) return localStorage.removeItem('chime');
+    localStorage.chime = 'on';
+    await wakeAudio();
+    chime(); // so they hear what it sounds like
+  };
+  $('waiting-count').onclick = () => $('pending').querySelector('button').focus();
   $('logout').onclick = () => change('/logout', { method: 'POST' }); // the server then sends this page back to the login screen
   $('paused').onclick = () => run(() => api('PUT', '/mod-paused', { paused: false }));
 </script>
