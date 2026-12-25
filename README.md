@@ -4,7 +4,9 @@ Put an image on your stream in seconds, from your phone or PC, without adding a 
 
 You add one Browser source to OBS, once. After that, load an image in OBS Quick Show and tap **10s**, **30s**, **1m** or **Show** to fade it in.
 
-- Click, drop or paste an image (PNG, JPEG, GIF or WebP, up to 10 MB)
+- Click, drop or paste an image (PNG, JPEG, GIF or WebP, up to 10 MB), with a Paste button on phones
+- Pick a time while an image is still loading, and it shows as soon as it's ready
+- Add it to your phone's Home Screen and open it like an app
 - Reshow any of the last five images without uploading again
 - Images are deleted 24 hours after upload
 - Log in with Twitch, limited to the usernames you allow

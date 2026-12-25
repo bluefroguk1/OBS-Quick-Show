@@ -3,6 +3,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OBS Quick Show</title>
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<link rel="manifest" href="/manifest.webmanifest">
 <style>
   :root { color-scheme: light dark; --bg: light-dark(#f2f2f2, #161616); --card: light-dark(#fff, #212121); --text: light-dark(#191919, #efefef);
     --dim: light-dark(#5e5e5e, #b3b3b3); --line: light-dark(#8a8a8a, #777); --live: #c93432; --warn: light-dark(#a32d2d, #f7a1a1); --focus: light-dark(#185fa5, #85b7eb); }
@@ -30,6 +33,9 @@
   #pic.over { border: 3px dashed var(--focus); }
   #pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   #add { position: absolute; top: 10px; right: 10px; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; background: var(--card); color: var(--text); border: 1px solid var(--line); }
+  #stage { position: relative; }
+  #paste { position: absolute; top: 13px; right: 61px; min-height: 40px; display: flex; align-items: center; gap: 6px; border-radius: 10px; background: var(--card); }
+  @media (hover: hover) and (pointer: fine) { #paste { display: none; } } /* a keyboard can paste anywhere on the page */
   #veil { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px; background: rgb(0 0 0 / .68); color: #fff; }
   progress { width: 220px; height: 8px; accent-color: #fff; }
   .spin { width: 24px; height: 24px; border: 3px solid rgb(255 255 255 / .35); border-top-color: #fff; border-radius: 50%; animation: spin .8s linear infinite; }
@@ -37,6 +43,7 @@
   @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 4s; } }
   #acts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
   #acts button { padding: 0; }
+  #acts [aria-pressed=true] { background: var(--text); color: var(--card); }
   #hide, #retry { width: 100%; margin-top: 12px; }
   #hide { background: var(--live); border-color: var(--live); color: #fff; font-variant-numeric: tabular-nums; }
   #warn { margin: 10px 0 0; font-size: .875rem; color: var(--warn); }
@@ -69,6 +76,7 @@
     <button id="paused" title="Click to unpause" hidden>Shared Link Paused</button>
     <button id="cog" aria-label="Settings" title="Settings" hidden><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 0 0-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 0 0-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 0 0-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 0 0-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 0 0 1.066-2.573c-.94-1.543.826-3.31 2.37-2.37c1 .608 2.296.07 2.572-1.065M9 12a3 3 0 1 0 6 0a3 3 0 0 0-6 0"/></svg></button>
   </div></header>
+  <div id="stage">
   <button id="pic" aria-label="Add an image: click, drop or paste">
     <span id="empty">Click, drop or paste an image</span>
     <img id="preview" alt="" hidden>
@@ -76,6 +84,8 @@
     <span id="add"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 8h.01M12.5 21h-6.5a3 3 0 0 1-3-3v-12a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v6.5M3 16l5-5c.928-.893 2.072-.893 3 0l4 4M14 14l1-1c.67-.644 1.45-.824 2.182-.54M16 19h6M19 16v6"/></svg></span>
     <span id="veil" hidden><span id="spin" class="spin"></span><span id="phase"></span><progress id="bar" max="1" value="0" aria-hidden="true"></progress></span>
   </button>
+  <button id="paste" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5h-2a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-12a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2"/></svg>Paste</button>
+  </div>
   <input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" aria-label="Image file" hidden>
   <div id="acts">
     <button data-ms="10000" aria-label="Show for 10 seconds" disabled>10s</button>
@@ -119,8 +129,11 @@
   const API = MOD ? '/mod/api' : '/api';
   const OFFLINE = 'Can’t reach the server. Check your connection, then try again.';
   const SLOW_MS = 5000; // stop waiting for the overlay after this
+  const ARMED_MS = 30000; // wait longer when the image will show by itself
 
   let state, visible = false; // latest from the server
+  let busy = false; // uploading, or the overlay is still loading the image
+  let armed = null; // { image, button } to show that image as soon as it is ready, image is unknown until uploaded
   let upload = null; // { url, file, blob, progress, id, failed } while an image is on its way
   let problem = '';
   let waiting = { image: null, since: 0 };
@@ -161,8 +174,10 @@
       const { id, waits } = await put(job);
       if (waits && upload === job) return drop(); // it is in the waiting list now, not the preview
       job.id = id;
+      if (armed && upload === job) armed.image = id;
     } catch (e) {
       if (upload !== job) return;
+      armed = null;
       job.failed = true;
       problem = e.message;
     }
@@ -177,6 +192,7 @@
     if (!file) return;
     if (!TYPES.includes(file.type)) { problem = 'Use a PNG, JPEG, GIF or WebP image.'; return; }
     drop();
+    armed = null;
     upload = { file, url: URL.createObjectURL(file) };
     send(upload);
   }
@@ -214,9 +230,15 @@
     if (upload?.id && s.images.includes(upload.id)) drop();
     if (waiting.image !== s.current) waiting = { image: s.current, since: performance.now() };
 
-    const slow = performance.now() - waiting.since > SLOW_MS;
+    if (armed && !upload && armed.image !== s.current) armed = null; // someone loaded another image
+    const slow = performance.now() - waiting.since > (armed ? ARMED_MS : SLOW_MS);
     const preparing = !upload && s.current && !visible && s.overlays > 0 && !s.ready && !slow;
-    const busy = Boolean(upload) || Boolean(preparing);
+    busy = Boolean(upload) || Boolean(preparing);
+    if (armed && !busy) {
+      const { image, button } = armed;
+      armed = null;
+      if (s.ready && !visible) show(image, button); // otherwise OBS never loaded it, and the warning says so
+    }
     const live = visible && !upload;
     const suggesting = MOD && s.modApproval; // this page can only suggest images
     const fromMod = !upload && s.fromMods.includes(s.current);
@@ -235,10 +257,15 @@
     $('bar').hidden = !uploading;
     $('bar').value = upload?.progress ?? 0;
     $('spin').hidden = Boolean(uploading || upload?.failed);
-    text('phase', upload?.failed ? 'Upload failed' : uploading ? `Uploading ${Math.round(upload.progress * 100)}%` : 'Getting ready');
+    const then = armed ? `, then showing${armed.button.dataset.ms ? ` for ${armed.button.textContent}` : ''}` : '';
+    text('phase', upload?.failed ? 'Upload failed' : (uploading ? `Uploading ${Math.round(upload.progress * 100)}%` : 'Getting ready') + then);
 
     const hadFocus = document.activeElement;
-    for (const b of $('acts').children) b.disabled = busy || !s.current;
+    for (const b of $('acts').children) {
+      b.disabled = !upload && !s.current;
+      b.ariaPressed = busy ? String(armed?.button === b) : null;
+    }
+    $('paste').hidden = !navigator.clipboard?.read || $('add').hidden;
     $('note').hidden = !suggesting;
     $('acts').hidden = suggesting || live || Boolean(upload?.failed);
     $('hide').hidden = !live;
@@ -250,7 +277,7 @@
 
     text('warn', problem || (s.overlays === 0 ? 'Browser source not detected. Check that OBS is open and the source is active.'
       : !upload && s.current && !s.ready && slow ? 'The browser source hasn’t loaded this image yet.' : ''));
-    const status = upload?.failed ? 'Upload failed' : upload ? 'Uploading' : preparing ? 'Getting ready' : live ? 'Showing' : s.current ? 'Hidden, ready to show' : '';
+    const status = upload?.failed ? 'Upload failed' : upload ? `Uploading${then}` : preparing ? `Getting ready${then}` : live ? 'Showing' : s.current ? 'Hidden, ready to show' : '';
     text('status', [status, fromMod && 'From shared link', s.pending.length && `${s.pending.length} waiting for approval`].filter(Boolean).join('. '));
 
     renderPending(s.pending);
@@ -302,13 +329,29 @@
   }
   watch(`${API}/events`, render, () => location.reload()); // the server answers with the right page: login, paused or dead link
 
+  const show = (image, button) =>
+    run(() => api('PUT', '/show', { image, durationMs: button.dataset.ms ? Number(button.dataset.ms) : null }));
   for (const b of $('acts').children) {
-    b.onclick = () => run(() => api('PUT', '/show', { image: state.current, durationMs: b.dataset.ms ? Number(b.dataset.ms) : null }));
+    b.onclick = () => {
+      if (!busy && !upload) return show(state.current, b);
+      // Tapping the chosen button again cancels it.
+      armed = armed?.button === b ? null : { button: b, image: upload ? upload.id : state.current };
+    };
   }
   $('hide').onclick = () => run(() => api('DELETE', '/show'));
   $('retry').onclick = () => send(upload);
 
   $('pic').onclick = () => $('file').click();
+  $('paste').onclick = () => run(async () => {
+    let items;
+    try { items = await navigator.clipboard.read(); }
+    catch { throw new Error('Nothing was pasted. Copy an image, tap Paste, then allow it if asked.'); }
+    for (const item of items) {
+      const type = item.types.find((t) => TYPES.includes(t));
+      if (type) return add(await item.getType(type));
+    }
+    throw new Error('There’s no image to paste. Copy one first.');
+  });
   $('file').onchange = (e) => {
     add(e.target.files[0]);
     e.target.value = ''; // lets the same file be picked again
@@ -334,6 +377,7 @@
     add(file);
   });
 
+  if (MOD) document.querySelector('[rel=manifest]').remove(); // its icon opens the streamer's page
   $('cog').hidden = MOD;
   $('cog').onclick = () => { $('settings-error').textContent = ''; $('settings').showModal(); };
   $('close').onclick = () => $('settings').close();

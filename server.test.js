@@ -123,6 +123,8 @@ test('Twitch login and log out', { timeout: 5000 }, async (t) => {
   const { base, call, follow, login } = await start(t, dir);
   const html = async (cookie = '') => (await fetch(base, { headers: { cookie } })).text();
   assert.match(await html(), /Log in with Twitch/);
+  const manifest = await (await fetch(`${base}/manifest.webmanifest`)).json();
+  for (const { src } of manifest.icons) assert.equal((await fetch(base + src)).headers.get('content-type'), 'image/png');
 
   assert.deepEqual([(await login('stranger')).to, (await login('stranger')).cookie], ['/?error=not-allowed', undefined]);
   assert.equal((await login('streamer', { state: 'f'.repeat(32) })).to, '/?error=failed');
