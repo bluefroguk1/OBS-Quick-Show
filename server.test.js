@@ -170,6 +170,17 @@ test('rejects bad input and other people', { timeout: 5000 }, async (t) => {
   const refused = await fetch(`${base}/api/show`, { method: 'DELETE' });
   assert.deepEqual([refused.status, await refused.json()], [401, { error: 'Log in again to continue.' }]);
 
+  // A proxy may pass an upload on without saying how big it is.
+  const chunked = (size) => fetch(`${base}/api/image`, {
+    method: 'PUT', duplex: 'half', headers: { cookie },
+    body: new ReadableStream({ start(c) { c.enqueue(PNG); if (size) c.enqueue(Buffer.alloc(size)); c.close(); } }),
+  });
+  const { cookie } = await login('streamer');
+  assert.equal((await chunked(0)).status, 200);
+  const tooLarge = await chunked(10 * 1024 * 1024);
+  assert.deepEqual([tooLarge.status, await tooLarge.json()], [413, { error: 'Too large. The limit is 10 MB.' }]);
+  assert.equal((await call('PUT', '/api/image')).status, 400);
+
   const errors = t.mock.method(console, 'error', () => {}).mock;
   const cancelled = new AbortController();
   const slow = new ReadableStream({ start(c) { c.enqueue(PNG); } });

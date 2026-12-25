@@ -36,12 +36,16 @@ function imageType(b) {
 }
 
 async function readBody(req, max) {
-  // Node's HTTP parser enforces the declared length, so checking it bounds the read.
-  const length = Number(req.headers['content-length']);
-  if (!length) throw new HttpError(400, 'Nothing was sent.');
-  if (length > max) throw new HttpError(413, `Too large. The limit is ${max / 1024 / 1024} MB.`);
+  const check = (size) => { if (size > max) throw new HttpError(413, `Too large. The limit is ${max / 1024 / 1024} MB.`); };
+  check(Number(req.headers['content-length'])); // refuses a large upload before it is sent
+  // Counted as well, because a proxy may leave the size out.
   const chunks = [];
-  for await (const chunk of req) chunks.push(chunk);
+  let size = 0;
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) { // stay connected, to send the error
+    check(size += chunk.length);
+    chunks.push(chunk);
+  }
+  if (!size) throw new HttpError(400, 'Nothing was sent.');
   return Buffer.concat(chunks);
 }
 async function readJson(req) {
