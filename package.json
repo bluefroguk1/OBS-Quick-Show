@@ -1,0 +1,7 @@
+{
+  "name": "obs-quick-show",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.9" },
+  "scripts": { "start": "node --env-file-if-exists=.env server.js", "test": "node --test" }
+}

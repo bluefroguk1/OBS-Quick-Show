@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Overlay</title>
+<style>
+  html, body { margin: 0; background: transparent; overflow: hidden; }
+  img { position: fixed; inset: 0; width: 100vw; height: 100vh; object-fit: contain; opacity: 0; transition: opacity .4s; }
+  img.on { opacity: 1; }
+</style>
+<script type="module">
+  import { watch } from '/live.js';
+  const base = location.pathname;
+  let img, last;
+
+  // Each image gets its own element, so the old one can fade out while the new one loads.
+  function swap(id) {
+    if (img) {
+      const old = img;
+      old.classList.remove('on');
+      setTimeout(() => old.remove(), 500);
+    }
+    img = null;
+    if (!id) return;
+    const next = img = new Image();
+    next.alt = '';
+    next.dataset.id = id;
+    next.onload = report;
+    next.onerror = () => setTimeout(() => { if (img === next) next.src = `${base}/image/${id}?retry=${Date.now()}`; }, 3000);
+    next.src = `${base}/image/${id}`;
+    document.body.append(next);
+  }
+  function report() {
+    if (img?.complete && img.naturalWidth) {
+      fetch(`${base}/ready`, { method: 'POST', body: JSON.stringify({ image: img.dataset.id }) }).catch(() => {});
+    }
+  }
+  watch(`${base}/events`, (state, now, visible) => {
+    if (state !== last) {
+      last = state;
+      if (state.current !== (img?.dataset.id ?? null)) swap(state.current);
+      else report(); // the server forgets what is loaded when it restarts
+    }
+    img?.classList.toggle('on', visible);
+  }, () => swap(null));
+</script>
+</html>

@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OBS Quick Show</title>
+<style>
+  :root { color-scheme: light dark; --bg: light-dark(#f2f2f2, #161616); --card: light-dark(#fff, #212121); --text: light-dark(#191919, #efefef);
+    --dim: light-dark(#5e5e5e, #b3b3b3); --line: light-dark(#8a8a8a, #777); --live: #c93432; --warn: light-dark(#a32d2d, #f7a1a1); --focus: light-dark(#185fa5, #85b7eb); }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px 12px; background: var(--bg); color: var(--text); font: 1rem/1.5 system-ui, sans-serif; }
+  main { max-width: 480px; margin: auto; padding: 18px; background: var(--card); border-radius: 16px; }
+  header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+  h1 { font-size: 1.1rem; margin: 0; white-space: nowrap; }
+  @media (max-width: 420px) { header h1 { font-size: 1rem; } #cog { margin-right: -10px; } }
+  h2 { font-size: .85rem; font-weight: 400; color: var(--dim); margin: 18px 0 8px; }
+  button, input { font: inherit; color: inherit; background: none; border: 1px solid var(--line); border-radius: 8px; padding: 0 12px; min-height: 48px; }
+  button { cursor: pointer; font-weight: 600; }
+  button:disabled { cursor: not-allowed; color: var(--dim); border-color: transparent; background: var(--bg); }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+  [hidden] { display: none !important; }
+  .tools { display: flex; align-items: center; gap: 4px; }
+  #people { display: flex; align-items: center; gap: 4px; font-weight: 600; }
+  #people svg { width: 20px; height: 20px; }
+  #paused { min-height: 32px; padding: 0 10px; border-radius: 16px; font-size: .75rem; white-space: nowrap; border-color: var(--warn); color: var(--warn); }
+  #cog { border: 0; min-height: 44px; width: 44px; padding: 0; display: grid; place-items: center; }
+  #cog:hover { background: var(--bg); }
+  #pic { position: relative; width: 100%; aspect-ratio: 16/9; padding: 0; border: 2px dashed var(--line); border-radius: 12px; overflow: hidden; display: grid; place-items: center; font-weight: 400; color: var(--dim); }
+  #pic.full { border: 3px solid var(--line); }
+  #pic.live { border-color: var(--live); }
+  #pic.over { border: 3px dashed var(--focus); }
+  #pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  #add { position: absolute; top: 10px; right: 10px; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; background: var(--card); color: var(--text); border: 1px solid var(--line); }
+  #veil { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px; background: rgb(0 0 0 / .68); color: #fff; }
+  progress { width: 220px; height: 8px; accent-color: #fff; }
+  .spin { width: 24px; height: 24px; border: 3px solid rgb(255 255 255 / .35); border-top-color: #fff; border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(1turn); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 4s; } }
+  #acts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
+  #acts button { padding: 0; }
+  #hide, #retry { width: 100%; margin-top: 12px; }
+  #hide { background: var(--live); border-color: var(--live); color: #fff; font-variant-numeric: tabular-nums; }
+  #warn { margin: 10px 0 0; font-size: .875rem; color: var(--warn); }
+  #warn:empty { display: none; }
+  #recent { display: grid; grid-template-columns: repeat(5, 1fr); gap: 9px; }
+  #recent button { padding: 0; min-height: 0; aspect-ratio: 1; border-radius: 12px; overflow: hidden; }
+  #recent [aria-pressed=true] { box-shadow: 0 0 0 3px var(--text); }
+  #recent img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  dialog { max-width: 460px; width: calc(100% - 24px); border: 0; border-radius: 16px; padding: 20px; background: var(--card); color: var(--text); }
+  dialog::backdrop { background: rgb(0 0 0 / .5); }
+  dialog input { width: 100%; margin: 4px 0 10px; }
+  dialog h1 { font-size: 1.1rem; } dialog h2 { font-size: 1rem; font-weight: 600; color: var(--text); margin: 22px 0 4px; }
+  dialog p { margin: 0 0 8px; font-size: .9rem; color: var(--dim); }
+  .top { display: flex; justify-content: space-between; align-items: center; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; } .row button { flex: 1; white-space: nowrap; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+</style>
+<main>
+  <header><h1>OBS Quick Show</h1><div class="tools">
+    <span id="people" role="img" hidden><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7a4 4 0 1 0 8 0a4 4 0 1 0-8 0M3 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2M16 3.13a4 4 0 0 1 0 7.75M21 21v-2a4 4 0 0 0-3-3.85"/></svg><span id="count"></span></span>
+    <button id="paused" title="Click to unpause" hidden>Shared Link Paused</button>
+    <button id="cog" aria-label="Settings" title="Settings" hidden><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 0 0-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 0 0-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 0 0-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 0 0-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 0 0 1.066-2.573c-.94-1.543.826-3.31 2.37-2.37c1 .608 2.296.07 2.572-1.065M9 12a3 3 0 1 0 6 0a3 3 0 0 0-6 0"/></svg></button>
+  </div></header>
+  <button id="pic" aria-label="Add an image: click, drop or paste">
+    <span id="empty">Click, drop or paste an image</span>
+    <img id="preview" alt="" hidden>
+    <span id="add"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 8h.01M12.5 21h-6.5a3 3 0 0 1-3-3v-12a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v6.5M3 16l5-5c.928-.893 2.072-.893 3 0l4 4M14 14l1-1c.67-.644 1.45-.824 2.182-.54M16 19h6M19 16v6"/></svg></span>
+    <span id="veil" hidden><span id="spin" class="spin"></span><span id="phase"></span><progress id="bar" max="1" value="0" aria-hidden="true"></progress></span>
+  </button>
+  <input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" aria-label="Image file" hidden>
+  <div id="acts">
+    <button data-ms="10000" aria-label="Show for 10 seconds" disabled>10s</button>
+    <button data-ms="30000" aria-label="Show for 30 seconds" disabled>30s</button>
+    <button data-ms="60000" aria-label="Show for 1 minute" disabled>1m</button>
+    <button aria-label="Show until hidden" disabled>Show</button>
+  </div>
+  <button id="hide" aria-label="Hide" hidden>Hide</button>
+  <button id="retry" hidden>Try again</button>
+  <p id="warn" role="alert"></p>
+  <p id="status" class="sr" role="status"></p>
+  <section id="history" hidden><h2>Last 5 images</h2><div id="recent"></div></section>
+</main>
+<dialog id="settings" aria-labelledby="settings-title">
+  <div class="top"><h1 id="settings-title">Settings</h1><button id="close">Close</button></div>
+  <h2 id="url-title">Browser source URL</h2>
+  <input id="url" readonly aria-labelledby="url-title">
+  <div class="row"><button data-copy="url">Copy URL</button><button id="new-url">Regenerate URL</button></div>
+  <h2 id="link-title">Shareable link</h2>
+  <p>Anyone with this link can add, show and hide images.</p>
+  <div id="link-box" hidden>
+    <input id="link" readonly aria-labelledby="link-title">
+    <p><span id="using"></span></p>
+  </div>
+  <div class="row"><button id="copy-link" data-copy="link" hidden>Copy link</button><button id="pause-link" hidden>Pause link</button><button id="new-link">Create link</button></div>
+  <h2>Twitch account</h2>
+  <p>Logged in as <strong id="login"></strong>.</p>
+  <div class="row"><button id="logout">Log out</button></div>
+  <p id="settings-error" role="alert"></p>
+</dialog>
+<script type="module">
+  import { watch } from '/live.js';
+  const $ = (id) => document.getElementById(id);
+  const text = (id, value) => { if ($(id).textContent !== value) $(id).textContent = value; };
+  const TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+  const MAX_SIDE = 2560;
+  const MOD = location.pathname === '/mod'; // opened through the shareable link
+  const API = MOD ? '/mod/api' : '/api';
+  const SLOW_MS = 5000; // stop waiting for the overlay after this
+
+  let state, visible = false; // latest from the server
+  let upload = null; // { url, file, blob, progress, id, failed } while an image is on its way
+  let problem = '';
+  let waiting = { image: null, since: 0 };
+  let tiles = '';
+
+  async function api(method, path, body) {
+    let res;
+    try { res = await fetch(API + path, { method, body: body && JSON.stringify(body) }); }
+    catch { throw new Error('Can’t reach the server. Check your connection, then try again.'); }
+    if (!res.ok) throw new Error(await res.text());
+  }
+  const run = async (action) => {
+    problem = '';
+    try { await action(); } catch (e) { problem = e.message; }
+  };
+
+  // Re-encoding shrinks phone photos and drops hidden data such as location. Animations are sent untouched.
+  async function shrink(file) {
+    const start = new TextDecoder('latin1').decode(await file.slice(0, 4096).arrayBuffer());
+    if (file.type === 'image/gif' || start.includes('ANIM') || start.includes('acTL')) return file;
+    let bitmap;
+    try { bitmap = await createImageBitmap(file); } catch { throw new Error('That image couldn’t be read. Try another one.'); }
+    const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    // Browsers that can't write WebP fall back to PNG, which also keeps transparency.
+    const blob = await new Promise((r) => canvas.toBlob(r, file.type === 'image/jpeg' ? 'image/jpeg' : 'image/webp', 0.92));
+    if (!blob) throw new Error('That image couldn’t be read. Try another one.');
+    return blob;
+  }
+  // fetch can't report upload progress, XMLHttpRequest can.
+  const put = (job) => new Promise((resolve, reject) => {
+    const xhr = job.xhr = new XMLHttpRequest();
+    xhr.open('PUT', `${API}/image`);
+    xhr.upload.onprogress = (e) => { job.progress = e.loaded / e.total; };
+    xhr.onload = () => (xhr.status === 200 ? resolve(JSON.parse(xhr.response).id) : reject(new Error(xhr.response)));
+    xhr.onerror = () => reject(new Error('Check your connection, then try again.'));
+    xhr.send(job.blob);
+  });
+
+  async function send(job) {
+    problem = '';
+    Object.assign(job, { failed: false, progress: 0 });
+    if (visible) await api('DELETE', '/show').catch(() => {}); // the upload hides it too, just later
+    try {
+      job.blob ??= await shrink(job.file);
+      if (upload !== job) return;
+      job.id = await put(job);
+    } catch (e) {
+      if (upload !== job) return;
+      job.failed = true;
+      problem = e.message;
+    }
+  }
+  function drop() { // forget the upload in progress
+    if (!upload) return;
+    upload.xhr?.abort();
+    URL.revokeObjectURL(upload.url);
+    upload = null;
+  }
+  function add(file) {
+    if (!file) return;
+    if (!TYPES.includes(file.type)) { problem = 'Use a PNG, JPEG, GIF or WebP image.'; return; }
+    drop();
+    upload = { file, url: URL.createObjectURL(file) };
+    send(upload);
+  }
+
+  function render(s, now, isVisible) {
+    state = s;
+    visible = isVisible;
+    if (upload?.id && s.images.includes(upload.id)) drop();
+    if (waiting.image !== s.current) waiting = { image: s.current, since: performance.now() };
+
+    const slow = performance.now() - waiting.since > SLOW_MS;
+    const preparing = !upload && s.current && !visible && s.overlays > 0 && !s.ready && !slow;
+    const busy = Boolean(upload) || Boolean(preparing);
+    const live = visible && !upload;
+    const src = upload?.url ?? (s.current ? `${API}/image/${s.current}` : '');
+
+    if (src && $('preview').getAttribute('src') !== src) $('preview').src = src;
+    $('preview').hidden = !src;
+    $('empty').hidden = Boolean(src);
+    $('pic').classList.toggle('full', Boolean(src));
+    $('pic').classList.toggle('live', live && s.overlays > 0);
+
+    const uploading = upload && !upload.failed && !upload.id && upload.progress < 1;
+    $('veil').hidden = !busy;
+    $('add').hidden = busy && !upload?.failed;
+    $('bar').hidden = !uploading;
+    $('bar').value = upload?.progress ?? 0;
+    $('spin').hidden = Boolean(uploading || upload?.failed);
+    text('phase', upload?.failed ? 'Upload failed' : uploading ? `Uploading ${Math.round(upload.progress * 100)}%` : 'Getting ready');
+
+    const hadFocus = document.activeElement;
+    for (const b of $('acts').children) b.disabled = busy || !s.current;
+    $('acts').hidden = live || Boolean(upload?.failed);
+    $('hide').hidden = !live;
+    $('retry').hidden = !upload?.failed;
+    text('hide', s.hideAt === null ? 'Hide' : `Hide (${Math.max(0, Math.ceil((s.hideAt - now) / 1000))}s)`);
+    // Keep keyboard users in place when the buttons swap over.
+    if (live && $('acts').contains(hadFocus)) $('hide').focus();
+    if (!live && hadFocus === $('hide')) $('acts').children[0].focus();
+
+    text('warn', problem || (s.overlays === 0 ? 'Browser source not detected. Check that OBS is open and the source is active.'
+      : !upload && s.current && !s.ready && slow ? 'The browser source hasn’t loaded this image yet.' : ''));
+    text('status', upload?.failed ? 'Upload failed' : upload ? 'Uploading' : preparing ? 'Getting ready' : live ? 'Showing' : s.current ? 'Hidden, ready to show' : '');
+
+    const key = `${s.images} ${s.current}`;
+    if (key !== tiles) {
+      tiles = key;
+      const focused = [...$('recent').children].indexOf(document.activeElement);
+      $('recent').replaceChildren(...s.images.map((id, n) => {
+        const b = document.createElement('button'), img = new Image();
+        img.alt = '';
+        img.src = `${API}/image/${id}`;
+        b.setAttribute('aria-label', `Load recent image ${n + 1}`);
+        b.setAttribute('aria-pressed', id === s.current);
+        b.append(img);
+        b.onclick = () => { drop(); run(() => api('PUT', '/current', { image: id })); };
+        return b;
+      }));
+      $('recent').children[focused]?.focus();
+      $('history').hidden = !s.images.length;
+    }
+    if (MOD) return;
+    const url = `${location.origin}/o/${s.id}/${s.overlayKey}`;
+    if ($('url').value !== url) $('url').value = url;
+    const link = s.modKey ? `${location.origin}/mod/${s.id}/${s.modKey}` : '';
+    if ($('link').value !== link) $('link').value = link;
+    $('link-box').hidden = $('copy-link').hidden = $('pause-link').hidden = !link;
+    text('pause-link', s.modPaused ? 'Unpause link' : 'Pause link');
+    $('paused').hidden = !(link && s.modPaused);
+    text('new-link', link ? 'Regenerate link' : 'Create link');
+    text('login', s.login);
+    const using = `${s.people} ${s.people === 1 ? 'person is' : 'people are'} using it now.`;
+    text('using', s.modPaused ? 'Paused. Nobody can use this link until you unpause it.' : using);
+    text('count', String(s.people));
+    $('people').hidden = !s.people;
+    $('people').title = using;
+    $('people').setAttribute('aria-label', `Shareable link: ${using}`);
+  }
+  watch(`${API}/events`, render, () => location.reload()); // the server answers with the right page: login, paused or dead link
+
+  for (const b of $('acts').children) {
+    b.onclick = () => run(() => api('PUT', '/show', { image: state.current, durationMs: b.dataset.ms ? Number(b.dataset.ms) : null }));
+  }
+  $('hide').onclick = () => run(() => api('DELETE', '/show'));
+  $('retry').onclick = () => send(upload);
+
+  $('pic').onclick = () => $('file').click();
+  $('file').onchange = (e) => {
+    add(e.target.files[0]);
+    e.target.value = ''; // lets the same file be picked again
+  };
+  const onPic = (e) => $('pic').contains(e.target);
+  // Handled on the whole window so a near miss doesn't make the browser open the file instead.
+  addEventListener('dragover', (e) => {
+    if (!e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault();
+    $('pic').classList.toggle('over', onPic(e));
+  });
+  addEventListener('dragleave', (e) => { if (!e.relatedTarget) $('pic').classList.remove('over'); });
+  addEventListener('drop', (e) => {
+    $('pic').classList.remove('over');
+    if (!e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault();
+    if (onPic(e)) add(e.dataTransfer.files[0]);
+  });
+  addEventListener('paste', (e) => {
+    const file = e.clipboardData.files[0];
+    if (!file) return; // ordinary text paste
+    e.preventDefault();
+    add(file);
+  });
+
+  $('cog').hidden = MOD;
+  $('cog').onclick = () => { $('settings-error').textContent = ''; $('settings').showModal(); };
+  $('close').onclick = () => $('settings').close();
+  for (const b of document.querySelectorAll('[data-copy]')) {
+    const label = b.textContent;
+    b.onclick = async () => {
+      const input = $(b.dataset.copy);
+      input.select();
+      try { await navigator.clipboard.writeText(input.value); b.textContent = 'Copied'; }
+      catch { b.textContent = 'Press Ctrl+C or Cmd+C'; }
+      setTimeout(() => { b.textContent = label; }, 2000);
+    };
+  }
+  async function change(path, { warning, body, method = 'PUT' } = {}) {
+    if (warning && !confirm(warning)) return;
+    $('settings-error').textContent = '';
+    try { await api(method, path, body); } catch (e) { $('settings-error').textContent = e.message; }
+  }
+  $('new-url').onclick = () => change('/overlay-link', { warning: 'Regenerate the URL? OBS will stop showing images until you paste in the new one.' });
+  $('new-link').onclick = () => change('/mod-link', { warning: state?.modKey && 'Regenerate the link? Everyone using the current link will be kicked off.' });
+  $('pause-link').onclick = () => change('/mod-paused', { body: { paused: !state.modPaused } });
+  $('logout').onclick = () => change('/logout', { method: 'POST' }); // the server then sends this page back to the login screen
+  $('paused').onclick = () => run(() => api('PUT', '/mod-paused', { paused: false }));
+</script>
+</html>
