@@ -241,6 +241,62 @@ test('shareable link: control, count, and kick out on regenerate', { timeout: 50
   assert.equal((await open(after.modKey)).status, 302);
 });
 
+test('approve or decline images from the shareable link', { timeout: 5000 }, async (t) => {
+  const dir = tempDir(t);
+  const { base, call, follow } = await start(t, dir);
+  const owner = await follow('/api/events');
+  await call('PUT', '/api/mod-link');
+  const { id, overlayKey, modKey } = await owner.until((s) => s.modKey);
+  const joined = await fetch(`${base}/mod/${id}/${modKey}`, { redirect: 'manual' });
+  const sam = joined.headers.get('set-cookie').split(';')[0];
+  const asSam = (method, path, body) => call(method, `/mod${path}`, body, sam);
+
+  const [mine, theirs] = [await upload(call), await upload(asSam)];
+  assert.deepEqual((await owner.until((s) => s.current === theirs)).fromMods, [theirs], 'marks only images from the link');
+
+  assert.equal((await call('PUT', '/api/mod-approval', { approval: 'yes' })).status, 400);
+  assert.equal((await asSam('PUT', '/api/mod-approval', { approval: false })).status, 404, 'only the owner can change it');
+  assert.equal((await call('PUT', '/api/mod-approval', { approval: true })).status, 204);
+  await call('PUT', '/api/current', { image: mine });
+  await call('PUT', '/api/show', { image: mine });
+
+  const waiting = [];
+  for (let i = 0; i < 5; i++) waiting.push(await upload(asSam));
+  assert.equal((await asSam('PUT', '/api/image', PNG)).status, 409, 'the waiting list is limited');
+  const state = await owner.until((s) => s.pending.length === 5);
+  assert.deepEqual(state.pending, waiting);
+  assert.deepEqual([state.current, state.images], [mine, [theirs, mine]], 'a suggestion changes nothing on stream');
+  assert.ok(state.showAt);
+  assert.equal((await fetch(`${base}/o/${id}/${overlayKey}/image/${waiting[0]}`)).status, 404, 'OBS cannot load it');
+  assert.equal((await call('GET', `/api/image/${waiting[0]}`)).status, 200);
+
+  assert.equal((await asSam('PUT', '/api/show', { image: mine })).status, 403);
+  assert.equal((await asSam('PUT', '/api/current', { image: theirs })).status, 403);
+  assert.equal((await asSam('PUT', '/api/suggestion', { image: waiting[0], approve: true })).status, 404);
+  assert.equal((await call('PUT', '/api/current', { image: waiting[0] })).status, 404, 'it must be approved first');
+  assert.equal((await asSam('DELETE', '/api/show')).status, 204, 'mods can still hide');
+
+  assert.equal((await call('PUT', '/api/suggestion', { image: waiting[0] })).status, 400);
+  assert.equal((await call('PUT', '/api/suggestion', { image: waiting[0], approve: true })).status, 204);
+  const approved = await owner.until((s) => s.current === waiting[0]);
+  assert.equal(approved.showAt, null, 'approving loads it hidden');
+  assert.deepEqual([approved.pending, approved.fromMods], [waiting.slice(1), [waiting[0], theirs]]);
+  assert.equal((await call('PUT', '/api/suggestion', { image: waiting[1], approve: false })).status, 204);
+  assert.ok(!existsSync(join(dir, id, waiting[1])));
+  assert.equal((await call('PUT', '/api/suggestion', { image: waiting[1], approve: true })).status, 404);
+
+  await start(t, dir);
+  assert.ok(existsSync(join(dir, id, waiting[2])), 'waiting images survive a restart');
+  const file = join(dir, id, 'state.json');
+  const saved = JSON.parse(readFileSync(file));
+  for (const i of saved.pending) i.uploadedAt -= 24 * 60 * 60 * 1000;
+  writeFileSync(file, JSON.stringify(saved));
+  await start(t, dir);
+  const after = JSON.parse(readFileSync(file));
+  assert.deepEqual([after.pending, after.current], [[], waiting[0]]);
+  assert.ok(!existsSync(join(dir, id, waiting[2])), 'and are deleted after 24 hours');
+});
+
 test('keeps five images and deletes them after 24 hours', { timeout: 5000 }, async (t) => {
   const dir = tempDir(t);
   const { call, follow } = await start(t, dir);

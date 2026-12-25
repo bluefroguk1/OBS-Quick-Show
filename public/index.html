@@ -42,9 +42,17 @@
   #warn { margin: 10px 0 0; font-size: .875rem; color: var(--warn); }
   #warn:empty { display: none; }
   #recent { display: grid; grid-template-columns: repeat(5, 1fr); gap: 9px; }
-  #recent button { padding: 0; min-height: 0; aspect-ratio: 1; border-radius: 12px; overflow: hidden; }
+  #recent button { position: relative; padding: 0; min-height: 0; aspect-ratio: 1; border-radius: 12px; overflow: hidden; }
   #recent [aria-pressed=true] { box-shadow: 0 0 0 3px var(--text); }
   #recent img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .from { position: absolute; left: 10px; bottom: 10px; display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 10px; background: var(--card); color: var(--text); border: 1px solid var(--line); font-size: .8rem; }
+  .from svg { width: 16px; height: 16px; }
+  #recent .from { left: 4px; bottom: 4px; padding: 3px; border-radius: 6px; }
+  #pending { display: grid; gap: 9px; }
+  #pending > div { display: flex; align-items: center; gap: 9px; }
+  #pending img { width: 128px; aspect-ratio: 16/9; object-fit: contain; border-radius: 8px; background: var(--bg); }
+  #pending button { flex: 1; padding: 0; }
+  #note { margin: 12px 0 0; font-size: .9rem; color: var(--dim); }
   dialog { max-width: 460px; width: calc(100% - 24px); border: 0; border-radius: 16px; padding: 20px; background: var(--card); color: var(--text); }
   dialog::backdrop { background: rgb(0 0 0 / .5); }
   dialog input { width: 100%; margin: 4px 0 10px; }
@@ -52,6 +60,7 @@
   dialog p { margin: 0 0 8px; font-size: .9rem; color: var(--dim); }
   .top { display: flex; justify-content: space-between; align-items: center; }
   .row { display: flex; flex-wrap: wrap; gap: 8px; } .row button { flex: 1; white-space: nowrap; }
+  #link-acts { margin-top: 8px; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 </style>
 <main>
@@ -63,6 +72,7 @@
   <button id="pic" aria-label="Add an image: click, drop or paste">
     <span id="empty">Click, drop or paste an image</span>
     <img id="preview" alt="" hidden>
+    <span id="from" class="from" hidden>From shared link</span>
     <span id="add"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 8h.01M12.5 21h-6.5a3 3 0 0 1-3-3v-12a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v6.5M3 16l5-5c.928-.893 2.072-.893 3 0l4 4M14 14l1-1c.67-.644 1.45-.824 2.182-.54M16 19h6M19 16v6"/></svg></span>
     <span id="veil" hidden><span id="spin" class="spin"></span><span id="phase"></span><progress id="bar" max="1" value="0" aria-hidden="true"></progress></span>
   </button>
@@ -73,10 +83,12 @@
     <button data-ms="60000" aria-label="Show for 1 minute" disabled>1m</button>
     <button aria-label="Show until hidden" disabled>Show</button>
   </div>
+  <p id="note" hidden>The streamer approves images before they can be shown.</p>
   <button id="hide" aria-label="Hide" hidden>Hide</button>
   <button id="retry" hidden>Try again</button>
   <p id="warn" role="alert"></p>
   <p id="status" class="sr" role="status"></p>
+  <section id="waiting" hidden><h2>Waiting for approval</h2><div id="pending"></div></section>
   <section id="history" hidden><h2>Last 5 images</h2><div id="recent"></div></section>
 </main>
 <dialog id="settings" aria-labelledby="settings-title">
@@ -85,12 +97,13 @@
   <input id="url" readonly aria-labelledby="url-title">
   <div class="row"><button data-copy="url">Copy URL</button><button id="new-url">Regenerate URL</button></div>
   <h2 id="link-title">Shareable link</h2>
-  <p>Anyone with this link can add, show and hide images.</p>
+  <p id="link-can"></p>
   <div id="link-box" hidden>
     <input id="link" readonly aria-labelledby="link-title">
     <p><span id="using"></span></p>
+    <div class="row"><button id="approval"></button></div>
   </div>
-  <div class="row"><button id="copy-link" data-copy="link" hidden>Copy link</button><button id="pause-link" hidden>Pause link</button><button id="new-link">Create link</button></div>
+  <div class="row" id="link-acts"><button id="copy-link" data-copy="link" hidden>Copy link</button><button id="pause-link" hidden>Pause link</button><button id="new-link">Create link</button></div>
   <h2>Twitch account</h2>
   <p>Logged in as <strong id="login"></strong>.</p>
   <div class="row"><button id="logout">Log out</button></div>
@@ -111,7 +124,7 @@
   let upload = null; // { url, file, blob, progress, id, failed } while an image is on its way
   let problem = '';
   let waiting = { image: null, since: 0 };
-  let tiles = '';
+  let tiles = '', cards = '';
 
   // A proxy in front of the server answers with its own page when the server is down.
   function errorFrom(body) {
@@ -133,7 +146,7 @@
     const xhr = job.xhr = new XMLHttpRequest();
     xhr.open('PUT', `${API}/image`);
     xhr.upload.onprogress = (e) => { job.progress = e.loaded / e.total; };
-    xhr.onload = () => (xhr.status === 200 ? resolve(JSON.parse(xhr.response).id) : reject(errorFrom(xhr.response)));
+    xhr.onload = () => (xhr.status === 200 ? resolve(JSON.parse(xhr.response)) : reject(errorFrom(xhr.response)));
     xhr.onerror = () => reject(new Error(OFFLINE));
     xhr.send(job.blob);
   });
@@ -141,11 +154,13 @@
   async function send(job) {
     problem = '';
     Object.assign(job, { failed: false, progress: 0 });
-    if (visible) await api('DELETE', '/show').catch(() => {}); // the upload hides it too, just later
+    if (visible && !(MOD && state.modApproval)) await api('DELETE', '/show').catch(() => {}); // the upload hides it too, just later
     try {
       job.blob ??= await prepare(job.file);
       if (upload !== job) return;
-      job.id = await put(job);
+      const { id, waits } = await put(job);
+      if (waits && upload === job) return drop(); // it is in the waiting list now, not the preview
+      job.id = id;
     } catch (e) {
       if (upload !== job) return;
       job.failed = true;
@@ -166,6 +181,33 @@
     send(upload);
   }
 
+  const peopleIcon = () => $('people').querySelector('svg').cloneNode(true);
+  $('from').prepend(peopleIcon());
+
+  function renderPending(ids) {
+    if (String(ids) === cards) return;
+    cards = String(ids);
+    const focused = [...$('pending').querySelectorAll('button')].indexOf(document.activeElement);
+    $('pending').replaceChildren(...ids.map((id, n) => {
+      const card = document.createElement('div'), img = new Image();
+      img.alt = `Image ${n + 1} waiting for approval`;
+      img.src = `${API}/image/${id}`;
+      card.append(img);
+      if (!MOD) for (const [label, approve] of [['Approve', true], ['Decline', false]]) {
+        const b = document.createElement('button');
+        b.textContent = label;
+        b.setAttribute('aria-label', `${label} image ${n + 1}`);
+        b.onclick = () => { if (approve) drop(); run(() => api('PUT', '/suggestion', { image: id, approve })); };
+        card.append(b);
+      }
+      return card;
+    }));
+    $('waiting').hidden = !ids.length;
+    // Keep keyboard users in place when the image they dealt with goes.
+    const buttons = $('pending').querySelectorAll('button');
+    if (focused >= 0) (buttons[Math.min(focused, buttons.length - 1)] ?? $('pic')).focus();
+  }
+
   function render(s, now, isVisible) {
     state = s;
     visible = isVisible;
@@ -176,10 +218,13 @@
     const preparing = !upload && s.current && !visible && s.overlays > 0 && !s.ready && !slow;
     const busy = Boolean(upload) || Boolean(preparing);
     const live = visible && !upload;
+    const suggesting = MOD && s.modApproval; // this page can only suggest images
+    const fromMod = !upload && s.fromMods.includes(s.current);
     const src = upload?.url ?? (s.current ? `${API}/image/${s.current}` : '');
 
     if (src && $('preview').getAttribute('src') !== src) $('preview').src = src;
     $('preview').hidden = !src;
+    $('from').hidden = !fromMod;
     $('empty').hidden = Boolean(src);
     $('pic').classList.toggle('full', Boolean(src));
     $('pic').classList.toggle('live', live && s.overlays > 0);
@@ -194,7 +239,8 @@
 
     const hadFocus = document.activeElement;
     for (const b of $('acts').children) b.disabled = busy || !s.current;
-    $('acts').hidden = live || Boolean(upload?.failed);
+    $('note').hidden = !suggesting;
+    $('acts').hidden = suggesting || live || Boolean(upload?.failed);
     $('hide').hidden = !live;
     $('retry').hidden = !upload?.failed;
     text('hide', s.hideAt === null ? 'Hide' : `Hide (${Math.max(0, Math.ceil((s.hideAt - now) / 1000))}s)`);
@@ -204,9 +250,11 @@
 
     text('warn', problem || (s.overlays === 0 ? 'Browser source not detected. Check that OBS is open and the source is active.'
       : !upload && s.current && !s.ready && slow ? 'The browser source hasn’t loaded this image yet.' : ''));
-    text('status', upload?.failed ? 'Upload failed' : upload ? 'Uploading' : preparing ? 'Getting ready' : live ? 'Showing' : s.current ? 'Hidden, ready to show' : '');
+    const status = upload?.failed ? 'Upload failed' : upload ? 'Uploading' : preparing ? 'Getting ready' : live ? 'Showing' : s.current ? 'Hidden, ready to show' : '';
+    text('status', [status, fromMod && 'From shared link', s.pending.length && `${s.pending.length} waiting for approval`].filter(Boolean).join('. '));
 
-    const key = `${s.images} ${s.current}`;
+    renderPending(s.pending);
+    const key = `${s.images} ${s.current} ${suggesting}`;
     if (key !== tiles) {
       tiles = key;
       const focused = [...$('recent').children].indexOf(document.activeElement);
@@ -214,9 +262,18 @@
         const b = document.createElement('button'), img = new Image();
         img.alt = '';
         img.src = `${API}/image/${id}`;
-        b.setAttribute('aria-label', `Load recent image ${n + 1}`);
+        const shared = s.fromMods.includes(id);
+        b.setAttribute('aria-label', `Load recent image ${n + 1}${shared ? ', from shared link' : ''}`);
         b.setAttribute('aria-pressed', id === s.current);
         b.append(img);
+        b.disabled = suggesting;
+        if (shared) {
+          const badge = document.createElement('span');
+          badge.className = 'from';
+          badge.append(peopleIcon());
+          b.title = 'From shared link';
+          b.append(badge);
+        }
         b.onclick = () => { drop(); run(() => api('PUT', '/current', { image: id })); };
         return b;
       }));
@@ -232,6 +289,9 @@
     text('pause-link', s.modPaused ? 'Unpause link' : 'Pause link');
     $('paused').hidden = !(link && s.modPaused);
     text('new-link', link ? 'Regenerate link' : 'Create link');
+    text('link-can', s.modApproval ? 'Anyone with this link can suggest images and hide the one showing. You approve each image before it can be shown.'
+      : 'Anyone with this link can add, show and hide images.');
+    text('approval', s.modApproval ? 'Stop approving images' : 'Approve images first');
     text('login', s.login);
     const using = `${s.people} ${s.people === 1 ? 'person is' : 'people are'} using it now.`;
     text('using', s.modPaused ? 'Paused. Nobody can use this link until you unpause it.' : using);
@@ -295,6 +355,7 @@
   $('new-url').onclick = () => change('/overlay-link', { warning: 'Regenerate the URL? OBS will stop showing images until you paste in the new one.' });
   $('new-link').onclick = () => change('/mod-link', { warning: state?.modKey && 'Regenerate the link? Everyone using the current link will be kicked off.' });
   $('pause-link').onclick = () => change('/mod-paused', { body: { paused: !state.modPaused } });
+  $('approval').onclick = () => change('/mod-approval', { body: { approval: !state.modApproval } });
   $('logout').onclick = () => change('/logout', { method: 'POST' }); // the server then sends this page back to the login screen
   $('paused').onclick = () => run(() => api('PUT', '/mod-paused', { paused: false }));
 </script>

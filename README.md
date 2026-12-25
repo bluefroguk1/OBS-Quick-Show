@@ -9,6 +9,8 @@ You add one Browser source to OBS, once. After that, load an image in OBS Quick 
 - Images are deleted 24 hours after upload
 - Log in with Twitch, limited to the usernames you allow
 - Share a link so mods can add, show and hide images, and pause or regenerate it at any time
+- Choose to approve images from the shared link before they can be shown
+- See which images came from the shared link
 
 ## Host it on a Raspberry Pi
 
@@ -83,4 +85,5 @@ Run the tests with `npm test`.
 
 - Logging in only tells the app who you are. It gets no access to your channel. It checks with Twitch every hour, so disconnecting the app in your Twitch settings logs you out here too.
 - Your Browser source URL stays the same when you log out or switch devices. It changes only if you regenerate it or change `PUBLIC_URL`.
+- With **Approve images first** on, people using the shared link can only suggest images and hide the one showing. Up to five images can wait. Approving one loads it into your preview, hidden, ready for you to show.
 - Photos are re-encoded before upload, which removes hidden data such as location. Animated images are sent unchanged.

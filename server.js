@@ -7,8 +7,12 @@ import { writeJson } from './write-json.js';
 
 const MAX_IMAGE = 10 * 1024 * 1024;
 const KEEP_IMAGES = 5;
+const MAX_PENDING = 5;
 const KEEP_MS = 24 * 60 * 60 * 1000;
-const EMPTY = { images: [], current: null, showAt: null, hideAt: null, overlayKey: null, modKey: null, modPaused: false };
+const EMPTY = {
+  images: [], pending: [], current: null, showAt: null, hideAt: null,
+  overlayKey: null, modKey: null, modPaused: false, modApproval: false,
+};
 const HIDDEN = { showAt: null, hideAt: null };
 const PAGES = {
   '/': ['index.html', 'text/html; charset=utf-8'],
@@ -75,14 +79,22 @@ export function createApp(dataDir, config) {
     push(id);
   }
 
+  // Loads an image into the preview, hidden, and drops the oldest ones.
+  function addImage(id, state, image) {
+    const images = [image, ...state.images];
+    save(id, { ...state, images: images.slice(0, KEEP_IMAGES), current: image.id, ...HIDDEN });
+    for (const old of images.slice(KEEP_IMAGES)) rmSync(path(id, old.id), { force: true });
+  }
+
   function push(id, { overlays = true } = {}) {
     const channel = channels.get(id);
     if (!channel) return;
-    const { images, current, showAt, hideAt, overlayKey, modKey, modPaused } = load(id);
+    const { images, pending, current, showAt, hideAt, overlayKey, modKey, modPaused, modApproval } = load(id);
     const live = { now: Date.now(), current, showAt, hideAt };
     if (overlays) for (const res of channel.overlays) sendEvent(res, live);
     const control = {
-      ...live, images: images.map((i) => i.id),
+      ...live, images: images.map((i) => i.id), fromMods: images.filter((i) => i.fromMod).map((i) => i.id),
+      pending: pending.map((i) => i.id), modApproval,
       overlays: channel.overlays.size, ready: current !== null && channel.ready === current,
     };
     const visitors = [...channel.controls.values()].map((who) => who.visitor).filter(Boolean);
@@ -115,13 +127,14 @@ export function createApp(dataDir, config) {
       const id = entry.name;
       try {
         const state = load(id);
-        const images = state.images.filter((i) => Date.now() - i.uploadedAt < KEEP_MS);
-        if (images.length !== state.images.length) {
+        const fresh = (i) => Date.now() - i.uploadedAt < KEEP_MS;
+        const [images, pending] = [state.images.filter(fresh), state.pending.filter(fresh)];
+        if (images.length !== state.images.length || pending.length !== state.pending.length) {
           const kept = images.some((i) => i.id === state.current);
-          save(id, kept ? { ...state, images } : { ...state, images, current: null, ...HIDDEN });
+          save(id, { ...state, images, pending, ...(kept ? {} : { current: null, ...HIDDEN }) });
         }
         // Delete by what is on disk, so an image left behind by a crash goes too.
-        const keep = new Set(['state.json', ...images.map((i) => i.id)]);
+        const keep = new Set(['state.json', ...[...images, ...pending].map((i) => i.id)]);
         for (const name of readdirSync(path(id))) if (!keep.has(name)) rmSync(path(id, name), { force: true });
       } catch (e) { console.error(`Could not clean up ${id}:`, e); }
     }
@@ -162,6 +175,10 @@ export function createApp(dataDir, config) {
       if (!access) throw new HttpError(401, 'This link no longer works.');
       if (access.paused) throw new HttpError(403, 'This link is paused.');
       return access.id;
+    };
+    // Hiding stays allowed, so a mod can still take something off the stream.
+    const refuseIfApproving = (state) => {
+      if (asMod && state.modApproval) throw new HttpError(403, 'Only the streamer can choose what to show.');
     };
     const send = (status, type, body, headers) =>
       res.writeHead(status, { 'content-type': type, 'cache-control': 'no-cache', ...headers }).end(body);
@@ -208,8 +225,9 @@ export function createApp(dataDir, config) {
       return send(403, PAGES['/'][1], page('expired.html'));
     }
 
-    const sendImage = (id, imageId) => {
-      const image = load(id).images.find((i) => i.id === imageId);
+    const sendImage = (id, imageId, { withPending = false } = {}) => {
+      const { images, pending } = load(id);
+      const image = [...images, ...(withPending ? pending : [])].find((i) => i.id === imageId);
       if (!image) throw new HttpError(404, 'That image has been deleted.');
       return send(200, image.type, readFileSync(path(id, imageId)), { 'cache-control': 'private, max-age=86400, immutable' });
     };
@@ -254,7 +272,7 @@ export function createApp(dataDir, config) {
       return res.writeHead(204, { 'set-cookie': cookie('session=', '/', 0) }).end();
     }
     const [, wanted] = /^GET \/api\/image\/([0-9a-f]{32})$/.exec(route) ?? [];
-    if (wanted) return sendImage(authorize(), wanted);
+    if (wanted) return sendImage(authorize(), wanted, { withPending: true });
     if (route === 'PUT /api/overlay-link' && !asMod) {
       const id = authorize();
       const channel = channels.get(id);
@@ -278,23 +296,49 @@ export function createApp(dataDir, config) {
       save(id, { ...load(id), modPaused: paused });
       return done();
     }
+    if (route === 'PUT /api/mod-approval' && !asMod) {
+      const id = authorize();
+      const { approval } = await readJson(req);
+      if (typeof approval !== 'boolean') throw new HttpError(400, 'Say whether images need approval.');
+      save(id, { ...load(id), modApproval: approval });
+      return done();
+    }
+    if (route === 'PUT /api/suggestion' && !asMod) {
+      const id = authorize();
+      const { image: wantedId, approve } = await readJson(req);
+      if (typeof approve !== 'boolean') throw new HttpError(400, 'Say whether to approve the image.');
+      const state = load(id);
+      const image = state.pending.find((i) => i.id === wantedId);
+      if (!image) throw new HttpError(404, 'That image is no longer waiting.');
+      const rest = { ...state, pending: state.pending.filter((i) => i !== image) };
+      if (approve) addImage(id, rest, image);
+      else {
+        save(id, rest);
+        rmSync(path(id, image.id), { force: true });
+      }
+      return done();
+    }
     if (route === 'PUT /api/image') {
       const channel = authorize();
       const body = await readBody(req, MAX_IMAGE);
       authorize(); // the link may have been replaced during a slow upload
-      const image = { id: newKey(), type: imageType(body), uploadedAt: Date.now() };
+      const image = { id: newKey(), type: imageType(body), uploadedAt: Date.now(), fromMod: asMod };
+      const state = load(channel);
+      const waits = asMod && state.modApproval;
+      if (waits && state.pending.length >= MAX_PENDING) {
+        throw new HttpError(409, `${MAX_PENDING} images are already waiting for approval. Try again later.`);
+      }
       mkdirSync(path(channel), { recursive: true });
       writeFileSync(path(channel, image.id), body, { flush: true });
-      const state = load(channel);
-      const images = [image, ...state.images];
-      save(channel, { ...state, images: images.slice(0, KEEP_IMAGES), current: image.id, ...HIDDEN });
-      for (const old of images.slice(KEEP_IMAGES)) rmSync(path(channel, old.id), { force: true });
-      return send(200, 'application/json', JSON.stringify({ id: image.id }));
+      if (waits) save(channel, { ...state, pending: [...state.pending, image] });
+      else addImage(channel, state, image);
+      return send(200, 'application/json', JSON.stringify({ id: image.id, waits }));
     }
     if (route === 'PUT /api/current') {
       const channel = authorize();
       const { image } = await readJson(req);
       const state = load(channel);
+      refuseIfApproving(state);
       if (!state.images.some((i) => i.id === image)) throw new HttpError(404, 'That image has been deleted.');
       if (image !== state.current) save(channel, { ...state, current: image, ...HIDDEN });
       return done();
@@ -306,6 +350,7 @@ export function createApp(dataDir, config) {
         throw new HttpError(400, 'Duration must be more than zero.');
       }
       const state = load(channel);
+      refuseIfApproving(state);
       // Someone else may have loaded a different image since this page was drawn.
       if (!image || image !== state.current) throw new HttpError(409, 'The image just changed. Check it, then try again.');
       const showAt = Date.now();
