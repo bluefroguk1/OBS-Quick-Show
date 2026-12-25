@@ -81,6 +81,6 @@ Run the tests with `npm test`.
 
 ## Good to know
 
-- Logging in only tells the app who you are. It gets no access to your channel, and it doesn't keep the Twitch token.
+- Logging in only tells the app who you are. It gets no access to your channel. It checks with Twitch every hour, so disconnecting the app in your Twitch settings logs you out here too.
 - Your Browser source URL stays the same when you log out or switch devices. It changes only if you regenerate it or change `PUBLIC_URL`.
 - Photos are re-encoded before upload, which removes hidden data such as location. Animated images are sent unchanged.

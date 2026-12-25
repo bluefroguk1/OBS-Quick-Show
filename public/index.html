@@ -98,12 +98,13 @@
 </dialog>
 <script type="module">
   import { watch } from '/live.js';
+  import { prepare } from '/image.js';
   const $ = (id) => document.getElementById(id);
   const text = (id, value) => { if ($(id).textContent !== value) $(id).textContent = value; };
   const TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
-  const MAX_SIDE = 2560;
   const MOD = location.pathname === '/mod'; // opened through the shareable link
   const API = MOD ? '/mod/api' : '/api';
+  const OFFLINE = 'Can’t reach the server. Check your connection, then try again.';
   const SLOW_MS = 5000; // stop waiting for the overlay after this
 
   let state, visible = false; // latest from the server
@@ -112,40 +113,28 @@
   let waiting = { image: null, since: 0 };
   let tiles = '';
 
+  // A proxy in front of the server answers with its own page when the server is down.
+  function errorFrom(body) {
+    try { return new Error(JSON.parse(body).error ?? OFFLINE); } catch { return new Error(OFFLINE); }
+  }
   async function api(method, path, body) {
     let res;
     try { res = await fetch(API + path, { method, body: body && JSON.stringify(body) }); }
-    catch { throw new Error('Can’t reach the server. Check your connection, then try again.'); }
-    if (!res.ok) throw new Error(await res.text());
+    catch { throw new Error(OFFLINE); }
+    if (!res.ok) throw errorFrom(await res.text());
   }
   const run = async (action) => {
     problem = '';
     try { await action(); } catch (e) { problem = e.message; }
   };
 
-  // Re-encoding shrinks phone photos and drops hidden data such as location. Animations are sent untouched.
-  async function shrink(file) {
-    const start = new TextDecoder('latin1').decode(await file.slice(0, 4096).arrayBuffer());
-    if (file.type === 'image/gif' || start.includes('ANIM') || start.includes('acTL')) return file;
-    let bitmap;
-    try { bitmap = await createImageBitmap(file); } catch { throw new Error('That image couldn’t be read. Try another one.'); }
-    const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    // Browsers that can't write WebP fall back to PNG, which also keeps transparency.
-    const blob = await new Promise((r) => canvas.toBlob(r, file.type === 'image/jpeg' ? 'image/jpeg' : 'image/webp', 0.92));
-    if (!blob) throw new Error('That image couldn’t be read. Try another one.');
-    return blob;
-  }
   // fetch can't report upload progress, XMLHttpRequest can.
   const put = (job) => new Promise((resolve, reject) => {
     const xhr = job.xhr = new XMLHttpRequest();
     xhr.open('PUT', `${API}/image`);
     xhr.upload.onprogress = (e) => { job.progress = e.loaded / e.total; };
-    xhr.onload = () => (xhr.status === 200 ? resolve(JSON.parse(xhr.response).id) : reject(new Error(xhr.response)));
-    xhr.onerror = () => reject(new Error('Check your connection, then try again.'));
+    xhr.onload = () => (xhr.status === 200 ? resolve(JSON.parse(xhr.response).id) : reject(errorFrom(xhr.response)));
+    xhr.onerror = () => reject(new Error(OFFLINE));
     xhr.send(job.blob);
   });
 
@@ -154,7 +143,7 @@
     Object.assign(job, { failed: false, progress: 0 });
     if (visible) await api('DELETE', '/show').catch(() => {}); // the upload hides it too, just later
     try {
-      job.blob ??= await shrink(job.file);
+      job.blob ??= await prepare(job.file);
       if (upload !== job) return;
       job.id = await put(job);
     } catch (e) {

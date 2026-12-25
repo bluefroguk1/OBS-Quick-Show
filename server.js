@@ -1,17 +1,19 @@
 import { createServer } from 'node:http';
-import { createHash, randomBytes } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createAuth, SESSION_MS } from './auth.js';
+import { writeJson } from './write-json.js';
 
 const MAX_IMAGE = 10 * 1024 * 1024;
 const KEEP_IMAGES = 5;
 const KEEP_MS = 24 * 60 * 60 * 1000;
-const SESSION_MS = 90 * 24 * 60 * 60 * 1000;
 const EMPTY = { images: [], current: null, showAt: null, hideAt: null, overlayKey: null, modKey: null, modPaused: false };
 const HIDDEN = { showAt: null, hideAt: null };
 const PAGES = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/live.js': ['live.js', 'text/javascript; charset=utf-8'],
+  '/image.js': ['image.js', 'text/javascript; charset=utf-8'],
 };
 const page = (name) => readFileSync(new URL(`./public/${name}`, import.meta.url));
 
@@ -49,54 +51,19 @@ const sendEvent = (res, data) => res.write(`data: ${JSON.stringify(data)}\n\n`);
 // An EventSource can't see an error status, so a dead link is reported in the stream.
 const revoke = (res) => { sendEvent(res, { revoked: true }); res.end(); };
 const sessionToken = (req) => /(?:^|; )session=([0-9a-f]{32})(?:;|$)/.exec(req.headers.cookie ?? '')?.[1];
-const hash = (text) => createHash('sha256').update(text).digest('hex');
 
 // shortcut: live connections are held in one process, add shared pub/sub before running several instances.
-// allowedUsers holds lowercase Twitch usernames. Anyone can have a Twitch account, so login alone keeps nobody out.
-export function createApp(dataDir, { publicUrl, clientId, clientSecret, allowedUsers, twitchUrl = 'https://id.twitch.tv' }) {
+export function createApp(dataDir, config) {
   mkdirSync(dataDir, { recursive: true });
-  const redirectUri = `${publicUrl}/auth/callback`;
-  const secure = publicUrl.startsWith('https:') ? '; Secure' : '';
+  const secure = config.publicUrl.startsWith('https:') ? '; Secure' : '';
   // Lax, not Strict: Strict would drop the cookie when arriving from Twitch or a shared link.
   const cookie = (value, path, ms) =>
     `${value}; HttpOnly; SameSite=Lax; Path=${path}; Max-Age=${ms / 1000}${secure}`;
   const channels = new Map(); // id -> open pages, and the image an overlay has finished loading
   const path = (...parts) => join(dataDir, ...parts);
 
-  // Hashed session token -> { userId, login, expires }. Only hashes are stored, so the file can't be used to log in.
-  const sessionsFile = path('sessions.json');
-  let sessions = {};
-  try { sessions = JSON.parse(readFileSync(sessionsFile)); } catch (e) { if (e.code !== 'ENOENT') throw e; }
-  function saveSessions() {
-    writeFileSync(`${sessionsFile}.tmp`, JSON.stringify(sessions));
-    renameSync(`${sessionsFile}.tmp`, sessionsFile);
-  }
-  function getSession(req) {
-    const token = sessionToken(req);
-    const key = token && hash(token);
-    const session = key && Object.hasOwn(sessions, key) ? sessions[key] : null;
-    if (!session || session.expires < Date.now() || !allowedUsers.includes(session.login)) return null;
-    // The channel comes from the Twitch account, so its links survive logging out and work on every device.
-    return { ...session, key, token, id: hash(`twitch:${session.userId}`).slice(0, 32) };
-  }
-
-  async function twitchUser(code) {
-    const get = async (path, options) => {
-      const res = await fetch(twitchUrl + path, { ...options, signal: AbortSignal.timeout(10_000) });
-      if (!res.ok) throw new Error(`${path} answered ${res.status}`);
-      return res.json();
-    };
-    const { access_token: token } = await get('/oauth2/token', {
-      method: 'POST',
-      body: new URLSearchParams({
-        client_id: clientId, client_secret: clientSecret, code, grant_type: 'authorization_code', redirect_uri: redirectUri,
-      }),
-    });
-    // The token is only used to learn who logged in, then forgotten.
-    const user = await get('/oauth2/validate', { headers: { authorization: `OAuth ${token}` } });
-    if (user.client_id !== clientId || !user.user_id || !user.login) throw new Error('unexpected account details');
-    return { userId: user.user_id, login: user.login.toLowerCase() };
-  }
+  const auth = createAuth(path('sessions.json'), config, (id, key) => kick(id, (who) => who.session === key));
+  const getSession = (req) => auth.get(sessionToken(req));
 
   function load(id) {
     try { return { ...EMPTY, ...JSON.parse(readFileSync(path(id, 'state.json'))) }; }
@@ -104,8 +71,7 @@ export function createApp(dataDir, { publicUrl, clientId, clientSecret, allowedU
   }
   function save(id, state) {
     mkdirSync(path(id), { recursive: true });
-    writeFileSync(path(id, 'state.tmp'), JSON.stringify(state));
-    renameSync(path(id, 'state.tmp'), path(id, 'state.json'));
+    writeJson(path(id, 'state.json'), state);
     push(id);
   }
 
@@ -143,27 +109,27 @@ export function createApp(dataDir, { publicUrl, clientId, clientSecret, allowedU
   }
 
   function removeExpired() {
-    const live = Object.entries(sessions).filter(([, s]) => s.expires > Date.now());
-    if (live.length !== Object.keys(sessions).length) {
-      sessions = Object.fromEntries(live);
-      saveSessions();
-    }
+    try { auth.removeExpired(); } catch (e) { console.error('Could not clean up logins:', e); }
     for (const entry of readdirSync(dataDir, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue;
       const id = entry.name;
       try {
         const state = load(id);
         const images = state.images.filter((i) => Date.now() - i.uploadedAt < KEEP_MS);
-        if (images.length === state.images.length) continue;
-        for (const i of state.images) if (!images.includes(i)) rmSync(path(id, i.id), { force: true });
-        const kept = images.some((i) => i.id === state.current);
-        save(id, kept ? { ...state, images } : { ...state, images, current: null, ...HIDDEN });
+        if (images.length !== state.images.length) {
+          const kept = images.some((i) => i.id === state.current);
+          save(id, kept ? { ...state, images } : { ...state, images, current: null, ...HIDDEN });
+        }
+        // Delete by what is on disk, so an image left behind by a crash goes too.
+        const keep = new Set(['state.json', ...images.map((i) => i.id)]);
+        for (const name of readdirSync(path(id))) if (!keep.has(name)) rmSync(path(id, name), { force: true });
       } catch (e) { console.error(`Could not clean up ${id}:`, e); }
     }
   }
   removeExpired();
   setInterval(removeExpired, 60_000).unref();
-
+  auth.check();
+  setInterval(auth.check, 60 * 60_000).unref();
 
   // The cookie holds the channel, the link's key and a random visitor ID.
   function modAccess(req) {
@@ -179,7 +145,6 @@ export function createApp(dataDir, { publicUrl, clientId, clientSecret, allowedU
       revoke(page);
     }
   }
-
   const kickMods = (id) => kick(id, (who) => who.visitor);
 
   async function handle(req, res) {
@@ -207,21 +172,14 @@ export function createApp(dataDir, { publicUrl, clientId, clientSecret, allowedU
       if (url !== '/') return send(200, PAGES[url][1], page(PAGES[url][0]));
       const session = getSession(req);
       if (!session) return send(200, PAGES['/'][1], page('login.html'));
-      // Regular visitors stay logged in: extend the session, at most once a day.
-      if (session.expires - Date.now() < SESSION_MS - 24 * 60 * 60 * 1000) {
-        sessions[session.key].expires = Date.now() + SESSION_MS;
-        saveSessions();
-      }
-      return send(200, PAGES['/'][1], page('index.html'), { 'set-cookie': cookie(`session=${session.token}`, '/', SESSION_MS) });
+      auth.extend(session.key);
+      return send(200, PAGES['/'][1], page('index.html'), { 'set-cookie': cookie(`session=${sessionToken(req)}`, '/', SESSION_MS) });
     }
 
     if (route === 'GET /auth/login') {
       const state = newKey();
-      const query = new URLSearchParams({
-        client_id: clientId, redirect_uri: redirectUri, response_type: 'code', scope: 'openid', state,
-        force_verify: String(req.url.endsWith('?switch')), // lets people pick a different account
-      });
-      return redirect(`${twitchUrl}/oauth2/authorize?${query}`, cookie(`login=${state}`, '/auth', 10 * 60 * 1000));
+      const switchAccount = req.url.endsWith('?switch'); // makes Twitch ask, instead of reusing the last account
+      return redirect(auth.loginUrl(state, switchAccount), cookie(`login=${state}`, '/auth', 10 * 60 * 1000));
     }
     if (route === 'GET /auth/callback') {
       const query = new URLSearchParams(req.url.split('?')[1]);
@@ -230,15 +188,12 @@ export function createApp(dataDir, { publicUrl, clientId, clientSecret, allowedU
       // The state proves this login was started in this browser.
       if (!state || query.get('state') !== state) return redirect('/?error=failed', forget);
       if (!query.get('code')) return redirect('/?error=cancelled', forget);
-      let user;
-      try { user = await twitchUser(query.get('code')); } catch (e) {
+      let token;
+      try { token = await auth.login(query.get('code')); } catch (e) {
         console.error('Twitch login failed:', e.message);
         return redirect('/?error=failed', forget);
       }
-      if (!allowedUsers.includes(user.login)) return redirect('/?error=not-allowed', forget);
-      const token = newKey();
-      sessions[hash(token)] = { ...user, expires: Date.now() + SESSION_MS };
-      saveSessions();
+      if (!token) return redirect('/?error=not-allowed', forget);
       return redirect('/', forget, cookie(`session=${token}`, '/', SESSION_MS));
     }
 
@@ -295,11 +250,7 @@ export function createApp(dataDir, { publicUrl, clientId, clientSecret, allowedU
     }
     if (route === 'POST /api/logout' && !asMod) {
       const session = getSession(req);
-      if (session) {
-        delete sessions[session.key];
-        saveSessions();
-        kick(session.id, (who) => who.session === session.key);
-      }
+      if (session) auth.end(session.key);
       return res.writeHead(204, { 'set-cookie': cookie('session=', '/', 0) }).end();
     }
     const [, wanted] = /^GET \/api\/image\/([0-9a-f]{32})$/.exec(route) ?? [];
@@ -333,7 +284,7 @@ export function createApp(dataDir, { publicUrl, clientId, clientSecret, allowedU
       authorize(); // the link may have been replaced during a slow upload
       const image = { id: newKey(), type: imageType(body), uploadedAt: Date.now() };
       mkdirSync(path(channel), { recursive: true });
-      writeFileSync(path(channel, image.id), body);
+      writeFileSync(path(channel, image.id), body, { flush: true });
       const state = load(channel);
       const images = [image, ...state.images];
       save(channel, { ...state, images: images.slice(0, KEEP_IMAGES), current: image.id, ...HIDDEN });
@@ -376,10 +327,11 @@ export function createApp(dataDir, { publicUrl, clientId, clientSecret, allowedU
     try {
       await handle(req, res);
     } catch (e) {
+      if (req.destroyed && !req.complete) return; // they cancelled the upload or lost their connection
       if (!e.status) console.error(e);
       if (res.headersSent) return res.destroy();
-      res.writeHead(e.status ?? 500, { 'content-type': 'text/plain; charset=utf-8' })
-        .end(e.status ? e.message : 'Something went wrong on the server.');
+      res.writeHead(e.status ?? 500, { 'content-type': 'application/json' })
+        .end(JSON.stringify({ error: e.status ? e.message : 'Something went wrong on the server.' }));
     }
   });
 }

@@ -22,7 +22,7 @@ const fakeTwitch = () => createServer(async (req, res) => {
   if (req.url === '/oauth2/token') {
     const valid = form.get('client_secret') === 'secret' && form.get('grant_type') === 'authorization_code'
       && form.get('redirect_uri') === 'https://show.example/auth/callback' && form.get('code') !== 'bad';
-    return valid ? reply(200, { access_token: form.get('code') }) : reply(400, {});
+    return valid ? reply(200, { access_token: form.get('code'), refresh_token: 'good' }) : reply(400, {});
   }
   const login = req.headers.authorization.replace('OAuth ', '');
   return reply(200, { client_id: 'client', login, user_id: `id-${login}` });
@@ -159,7 +159,7 @@ test('Twitch login and log out', { timeout: 5000 }, async (t) => {
 });
 
 test('rejects bad input and other people', { timeout: 5000 }, async (t) => {
-  const { base, call, follow } = await start(t, tempDir(t));
+  const { base, call, follow, login } = await start(t, tempDir(t));
   const { id } = await (await follow('/api/events')).until(() => true);
   const image = await upload(call);
   assert.equal((await call('PUT', '/api/image', Buffer.from('<svg onload="alert(1)"/>'))).status, 415);
@@ -167,7 +167,19 @@ test('rejects bad input and other people', { timeout: 5000 }, async (t) => {
   for (const durationMs of [0, -1, '5', 1.5]) {
     assert.equal((await call('PUT', '/api/show', { image, durationMs })).status, 400, String(durationMs));
   }
-  assert.equal((await fetch(`${base}/api/show`, { method: 'DELETE' })).status, 401);
+  const refused = await fetch(`${base}/api/show`, { method: 'DELETE' });
+  assert.deepEqual([refused.status, await refused.json()], [401, { error: 'Log in again to continue.' }]);
+
+  const errors = t.mock.method(console, 'error', () => {}).mock;
+  const cancelled = new AbortController();
+  const slow = new ReadableStream({ start(c) { c.enqueue(PNG); } });
+  const sending = fetch(`${base}/api/image`, {
+    method: 'PUT', body: slow, duplex: 'half', signal: cancelled.signal, headers: { cookie: (await login('streamer')).cookie, 'content-length': '5000' },
+  });
+  setTimeout(() => cancelled.abort(), 50);
+  await assert.rejects(sending);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(errors.callCount(), 0, 'a cancelled upload is not a server error');
   // The channel ID appears in shared links, so it must not work as a session.
   assert.equal((await call('PUT', '/api/show', { image }, `session=${id}`)).status, 401);
 });
@@ -246,11 +258,13 @@ test('keeps five images and deletes them after 24 hours', { timeout: 5000 }, asy
     for (const i of state.images.slice(0, n)) i.uploadedAt -= 24 * 60 * 60 * 1000;
     writeFileSync(file, JSON.stringify(state));
   };
+  writeFileSync(join(dir, id, 'f'.repeat(32)), 'left behind by a crash');
   age(1); // the current one
   await start(t, dir);
   const state = JSON.parse(readFileSync(file));
   assert.equal(state.current, null);
   assert.equal(state.images.length, 4);
+  assert.deepEqual(readdirSync(join(dir, id)).sort(), [...ids.slice(1, 5), 'state.json'].sort());
   assert.ok(!existsSync(join(dir, id, ids[5])));
 
   age(5);
