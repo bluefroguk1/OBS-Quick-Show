@@ -75,7 +75,7 @@
 <main>
   <header><h1>OBS Quick Show</h1><div class="tools">
     <span id="people" role="img" hidden><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7a4 4 0 1 0 8 0a4 4 0 1 0-8 0M3 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2M16 3.13a4 4 0 0 1 0 7.75M21 21v-2a4 4 0 0 0-3-3.85"/></svg><span id="count"></span></span>
-    <button id="waiting-count" class="pill" title="Go to images waiting for approval" hidden></button>
+    <button id="waiting-count" class="pill" title="Review images" hidden></button>
     <button id="paused" class="pill" title="Click to unpause" hidden>Shared Link Paused</button>
     <button id="cog" aria-label="Settings" title="Settings" hidden><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 0 0-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 0 0-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 0 0-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 0 0-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 0 0 1.066-2.573c-.94-1.543.826-3.31 2.37-2.37c1 .608 2.296.07 2.572-1.065M9 12a3 3 0 1 0 6 0a3 3 0 0 0-6 0"/></svg></button>
   </div></header>
@@ -96,7 +96,7 @@
     <button data-ms="60000" aria-label="Show for 1 minute" disabled>1m</button>
     <button aria-label="Show until hidden" disabled>Show</button>
   </div>
-  <p id="note" hidden>The streamer approves images before they can be shown.</p>
+  <p id="note" hidden>The streamer approves images first.</p>
   <button id="hide" aria-label="Hide" hidden>Hide</button>
   <button id="retry" hidden>Try again</button>
   <p id="warn" role="alert"></p>
@@ -130,7 +130,7 @@
   const TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
   const MOD = location.pathname === '/mod'; // opened through the shareable link
   const API = MOD ? '/mod/api' : '/api';
-  const OFFLINE = 'Can’t reach the server. Check your connection, then try again.';
+  const OFFLINE = 'Can’t reach the server. Check your connection.';
   const SLOW_MS = 5000; // stop waiting for the overlay after this
   const ARMED_MS = 30000; // wait longer when the image will show by itself
 
@@ -299,7 +299,7 @@
     if (!live && hadFocus === $('hide')) $('acts').children[0].focus();
 
     text('warn', problem || (s.overlays === 0 ? 'Browser source not detected. Check that OBS is open and the source is active.'
-      : !upload && s.current && !s.ready && slow ? 'The browser source hasn’t loaded this image yet.' : ''));
+      : !upload && s.current && !s.ready && slow ? 'OBS hasn’t loaded this image yet.' : ''));
     const status = upload?.failed ? 'Upload failed' : upload ? `Uploading${then}` : preparing ? `Getting ready${then}` : live ? 'Showing' : s.current ? 'Hidden, ready to show' : '';
     text('status', [status, fromMod && 'From shared link', s.pending.length && `${s.pending.length} waiting for approval`].filter(Boolean).join('. '));
 
@@ -347,12 +347,12 @@
     text('pause-link', s.modPaused ? 'Unpause link' : 'Pause link');
     $('paused').hidden = !(link && s.modPaused);
     text('new-link', link ? 'Regenerate link' : 'Create link');
-    text('link-can', s.modApproval ? 'Anyone with this link can suggest images and hide the one showing. You approve each image before it can be shown.'
+    text('link-can', s.modApproval ? 'Anyone with this link can suggest images for you to approve, and hide the one showing.'
       : 'Anyone with this link can add, show and hide images.');
-    text('approval', s.modApproval ? 'Stop approving images' : 'Approve images first');
+    text('approval', s.modApproval ? 'Turn off approval' : 'Turn on approval');
     text('login', s.login);
     const using = `${s.people} ${s.people === 1 ? 'person is' : 'people are'} using it now.`;
-    text('using', s.modPaused ? 'Paused. Nobody can use this link until you unpause it.' : using);
+    text('using', s.modPaused ? 'Paused. Nobody can use this link.' : using);
     text('count', String(s.people));
     $('people').hidden = !s.people;
     $('people').title = using;
@@ -376,12 +376,12 @@
   $('paste').onclick = () => run(async () => {
     let items;
     try { items = await navigator.clipboard.read(); }
-    catch { throw new Error('Nothing was pasted. Copy an image, tap Paste, then allow it if asked.'); }
+    catch { throw new Error('Couldn’t paste. Tap Paste again and allow it if asked.'); }
     for (const item of items) {
       const type = item.types.find((t) => TYPES.includes(t));
       if (type) return add(await item.getType(type));
     }
-    throw new Error('There’s no image to paste. Copy one first.');
+    throw new Error('No image to paste. Copy one first.');
   });
   $('file').onchange = (e) => {
     add(e.target.files[0]);
@@ -427,8 +427,8 @@
     $('settings-error').textContent = '';
     try { await api(method, path, body); } catch (e) { $('settings-error').textContent = e.message; }
   }
-  $('new-url').onclick = () => change('/overlay-link', { warning: 'Regenerate the URL? OBS will stop showing images until you paste in the new one.' });
-  $('new-link').onclick = () => change('/mod-link', { warning: state?.modKey && 'Regenerate the link? Everyone using the current link will be kicked off.' });
+  $('new-url').onclick = () => change('/overlay-link', { warning: 'Regenerate the URL? You’ll need to paste the new one into OBS.' });
+  $('new-link').onclick = () => change('/mod-link', { warning: state?.modKey && 'Regenerate the link? The current one will stop working.' });
   $('pause-link').onclick = () => change('/mod-paused', { body: { paused: !state.modPaused } });
   $('approval').onclick = () => change('/mod-approval', { body: { approval: !state.modApproval } });
   // Saved in this browser, so a phone can stay quiet while the PC chimes.

@@ -29,7 +29,7 @@
   document.getElementById('error').textContent = {
     failed: 'Twitch login didn’t work. Try again.',
     cancelled: 'Login was cancelled.',
-    'not-allowed': 'That Twitch account isn’t allowed to use this. Ask the person who runs it to add you.',
+    'not-allowed': 'That Twitch account isn’t allowed. Ask the person who runs this to add it.',
   }[error] ?? '';
   if (error === 'not-allowed') {
     document.getElementById('go').href = '/auth/login?switch';

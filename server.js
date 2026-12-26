@@ -333,7 +333,7 @@ export function createApp(dataDir, config) {
       const state = load(channel);
       const waits = asMod && state.modApproval;
       if (waits && state.pending.length >= MAX_PENDING) {
-        throw new HttpError(409, `${MAX_PENDING} images are already waiting for approval. Try again later.`);
+        throw new HttpError(409, `${MAX_PENDING} images are already waiting. Try again later.`);
       }
       mkdirSync(path(channel), { recursive: true });
       writeFileSync(path(channel, image.id), body, { flush: true });

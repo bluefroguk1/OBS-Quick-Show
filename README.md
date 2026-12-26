@@ -1,18 +1,16 @@
 # OBS Quick Show
 
-Put an image on your stream in seconds, from your phone or PC, without adding a new source in OBS each time.
+Show an image on your stream in seconds, from your phone or PC.
 
-You add one Browser source to OBS, once. After that, load an image in OBS Quick Show and tap **10s**, **30s**, **1m** or **Show** to fade it in.
+Add one Browser source to OBS, once. Then load an image and tap **10s**, **30s**, **1m** or **Show** to fade it in.
 
-- Click, drop or paste an image (PNG, JPEG, GIF or WebP, up to 10 MB), with a Paste button on phones
-- Pick a time while an image is still loading, and it shows as soon as it's ready
-- Add it to your phone's Home Screen and open it like an app
-- Reshow any of the last five images without uploading again
-- Images are deleted 24 hours after upload
-- Log in with Twitch, limited to the usernames you allow
-- Share a link so mods can add, show and hide images, and pause or regenerate it at any time
-- Choose to approve images from the shared link before they can be shown
-- See which images came from the shared link
+- Click, drop or paste an image (PNG, JPEG, GIF or WebP, up to 10 MB)
+- Pick a time while it's loading, and it shows as soon as it's ready
+- Reshow any of the last five images
+- Images are deleted after 24 hours
+- Only the Twitch accounts you allow can log in
+- Share a link so mods can add, show and hide images, with your approval if you want
+- Add it to your phone's Home Screen
 
 ## Host it on a Raspberry Pi
 
@@ -27,7 +25,7 @@ You need a 64-bit Raspberry Pi OS with [Docker](https://docs.docker.com/engine/i
 
 ### 2. Create the tunnel
 
-1. In the [Cloudflare dashboard](https://dash.cloudflare.com/?to=/:account/tunnels), create a tunnel and choose Docker. Copy the token from the command it shows, which is the long text after `--token`.
+1. In the [Cloudflare dashboard](https://dash.cloudflare.com/?to=/:account/tunnels), create a tunnel and choose Docker. Copy the long text after `--token` in the command it shows.
 2. Add a published application route for your address, with the service URL `http://app:4455`.
 
 ### 3. Start it
@@ -51,7 +49,7 @@ git pull
 docker compose --profile tunnel up -d --build
 ```
 
-Links, logins and images are kept in a Docker volume, so they survive updates and restarts.
+Your links, logins and images are kept.
 
 ### Troubleshooting
 
@@ -85,7 +83,8 @@ Run the tests with `npm test`.
 
 ## Good to know
 
-- Logging in only tells the app who you are. It gets no access to your channel. It checks with Twitch every hour, so disconnecting the app in your Twitch settings logs you out here too.
-- Your Browser source URL stays the same when you log out or switch devices. It changes only if you regenerate it or change `PUBLIC_URL`.
-- With **Approve images first** on, people using the shared link can only suggest images and hide the one showing. Up to five images can wait. Approving one loads it into your preview, hidden, ready for you to show. The page and its browser tab show how many are waiting. You can also turn on a chime in Settings, separately on each device.
-- Photos are re-encoded before upload, which removes hidden data such as location. Animated images are sent unchanged.
+- Logging in gives the app no access to your channel. To log out everywhere, disconnect the app in your Twitch settings. This can take up to an hour.
+- Your Browser source URL only changes if you regenerate it or change `PUBLIC_URL`.
+- With approval on, mods can only suggest images and hide the one showing. Up to five can wait. An approved image stays hidden until you show it.
+- The chime for new suggestions is off by default. With approval on, you can turn it on in Settings on each device.
+- Hidden data such as location is removed from photos, but not from animated images.
