@@ -1,0 +1,26 @@
+name: Publish image
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency: publish # one at a time, so an older build can't replace a newer one
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04-arm # the same processor type as a 64-bit Raspberry Pi
+    timeout-minutes: 15
+    env:
+      IMAGE: ghcr.io/bluefroguk1/obs-quick-show:latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" -t "$IMAGE" .
+      - run: echo "$TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: docker push "$IMAGE"
