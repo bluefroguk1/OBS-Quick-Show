@@ -117,7 +117,8 @@ export function createApp(dataDir, config) {
     if (kind === 'overlays') channel.overlays.add(res);
     else channel.controls.set(res, who);
     push(id);
-    const ping = setInterval(() => res.write(':\n\n'), 25_000); // stops proxies closing an idle stream
+    // Stops proxies closing an idle stream. A stalled page can stay open after it is ended, and writing then would crash.
+    const ping = setInterval(() => { if (!res.writableEnded) res.write(':\n\n'); }, 25_000);
     res.on('close', () => {
       clearInterval(ping);
       channel[kind].delete(res);
@@ -172,6 +173,7 @@ export function createApp(dataDir, config) {
     // People using the shareable link call the same API under /mod, where their cookie applies.
     const asMod = url.startsWith('/mod/api/');
     const route = `${req.method} ${asMod ? url.slice(4) : url}`;
+    // Call after reading the body: access may be withdrawn while a slow request arrives.
     const authorize = () => {
       if (!asMod) {
         const session = getSession(req);
@@ -296,23 +298,23 @@ export function createApp(dataDir, config) {
       return done();
     }
     if (route === 'PUT /api/mod-paused' && !asMod) {
-      const id = authorize();
       const { paused } = await readJson(req);
+      const id = authorize();
       if (typeof paused !== 'boolean') throw new HttpError(400, 'Say whether to pause the link.');
       if (paused) kickMods(id);
       save(id, { ...load(id), modPaused: paused });
       return done();
     }
     if (route === 'PUT /api/mod-approval' && !asMod) {
-      const id = authorize();
       const { approval } = await readJson(req);
+      const id = authorize();
       if (typeof approval !== 'boolean') throw new HttpError(400, 'Say whether images need approval.');
       save(id, { ...load(id), modApproval: approval });
       return done();
     }
     if (route === 'PUT /api/suggestion' && !asMod) {
-      const id = authorize();
       const { image: wantedId, approve } = await readJson(req);
+      const id = authorize();
       if (typeof approve !== 'boolean') throw new HttpError(400, 'Say whether to approve the image.');
       const state = load(id);
       const image = state.pending.find((i) => i.id === wantedId);
@@ -342,8 +344,8 @@ export function createApp(dataDir, config) {
       return send(200, 'application/json', JSON.stringify({ id: image.id, waits }));
     }
     if (route === 'PUT /api/current') {
-      const channel = authorize();
       const { image } = await readJson(req);
+      const channel = authorize();
       const state = load(channel);
       refuseIfApproving(state);
       if (!state.images.some((i) => i.id === image)) throw new HttpError(404, 'That image has been deleted.');
@@ -351,8 +353,8 @@ export function createApp(dataDir, config) {
       return done();
     }
     if (route === 'PUT /api/show') {
-      const channel = authorize();
       const { image, durationMs = null } = await readJson(req);
+      const channel = authorize();
       if (durationMs !== null && !(Number.isSafeInteger(durationMs) && durationMs > 0)) {
         throw new HttpError(400, 'Duration must be more than zero.');
       }

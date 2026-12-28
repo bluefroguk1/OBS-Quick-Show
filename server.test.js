@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -28,10 +29,11 @@ const fakeTwitch = () => createServer(async (req, res) => {
   return reply(200, { client_id: 'client', login, user_id: `id-${login}` });
 });
 async function start(t, dir, allowedUsers = ['streamer', 'other']) {
-  const base = await listen(t, createApp(dir, {
+  const app = createApp(dir, {
     publicUrl: 'https://show.example', clientId: 'client', clientSecret: 'secret', allowedUsers,
     twitchUrl: await listen(t, fakeTwitch()),
-  }));
+  });
+  const base = await listen(t, app);
   const cookies = (res) => res.headers.getSetCookie().map((c) => c.split(';')[0]);
   async function login(code, { state, error } = {}) {
     const begin = await fetch(`${base}/auth/login`, { redirect: 'manual' });
@@ -61,7 +63,7 @@ async function start(t, dir, allowedUsers = ['streamer', 'other']) {
       },
     };
   }
-  return { base, call, follow, login };
+  return { app, base, call, follow, login };
 }
 function tempDir(t) {
   const dir = mkdtempSync(join(tmpdir(), 'overlay-'));
@@ -252,6 +254,46 @@ test('shareable link: control, count, and kick out on regenerate', { timeout: 50
   assert.equal((await open(modKey)).status, 403);
   await (await follow('/mod/api/events', sam)).until((s) => s.revoked);
   assert.equal((await open(after.modKey)).status, 302);
+});
+
+test('a request started before the link was replaced is refused', { timeout: 5000 }, async (t) => {
+  const { app, base, call, follow } = await start(t, tempDir(t));
+  const owner = await follow('/api/events');
+  const [first, second] = [await upload(call), await upload(call)];
+  for (const [path, image] of [['show', second], ['current', first]]) {
+    await call('PUT', '/api/mod-link');
+    const { id, modKey } = await owner.until((s) => s.modKey);
+    const joined = await fetch(`${base}/mod/${id}/${modKey}`, { redirect: 'manual' });
+    const body = JSON.stringify({ image });
+    let rest;
+    const slow = new ReadableStream({ start(c) { c.enqueue(Buffer.from(body[0])); rest = c; } });
+    const arrived = once(app, 'request');
+    const answer = fetch(`${base}/mod/api/${path}`, {
+      method: 'PUT', duplex: 'half', headers: { cookie: joined.headers.get('set-cookie').split(';')[0] }, body: slow,
+    });
+    await arrived;
+    await call('PUT', '/api/mod-link');
+    await owner.until((s) => s.modKey !== modKey);
+    rest.enqueue(Buffer.from(body.slice(1)));
+    rest.close();
+    assert.equal((await answer).status, 401, path);
+  }
+});
+
+test('a closed page that stopped reading does not crash the server', { timeout: 5000 }, async (t) => {
+  const timers = t.mock.method(globalThis, 'setInterval').mock;
+  const { app, call, follow } = await start(t, tempDir(t));
+  const opened = once(app, 'request');
+  await follow('/api/events');
+  const [, res] = await opened;
+  const errors = [];
+  res.on('error', (e) => errors.push(e.code));
+  res.socket._write = res.socket._writev = () => {}; // nothing gets through, as with a stalled connection
+  assert.equal((await call('POST', '/api/logout')).status, 204);
+  assert.deepEqual([res.writableEnded, res.writableFinished], [true, false]);
+  timers.calls.find((c) => c.arguments[1] === 25_000).arguments[0](); // the ping, without the wait
+  await new Promise(setImmediate);
+  assert.deepEqual(errors, []);
 });
 
 test('approve or decline images from the shareable link', { timeout: 5000 }, async (t) => {
