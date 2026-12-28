@@ -166,6 +166,19 @@ test('rejects bad input and other people', { timeout: 5000 }, async (t) => {
   const { base, call, follow, login } = await start(t, tempDir(t));
   const { id } = await (await follow('/api/events')).until(() => true);
   const image = await upload(call);
+
+  // Another allowed account has its own channel, and can't see or control this one.
+  const { cookie: other } = await login('other');
+  assert.equal((await call('PUT', '/api/show', { image })).status, 204);
+  const theirs = await (await follow('/api/events', other)).until(() => true);
+  assert.deepEqual([theirs.id === id, theirs.images, theirs.current], [false, [], null]);
+  assert.equal((await call('GET', `/api/image/${image}`, undefined, other)).status, 404);
+  assert.equal((await call('PUT', '/api/current', { image }, other)).status, 404);
+  assert.equal((await call('PUT', '/api/show', { image }, other)).status, 409);
+  await call('DELETE', '/api/show', undefined, other);
+  const mine = await (await follow('/api/events')).until(() => true);
+  assert.deepEqual([mine.current, mine.showAt !== null], [image, true], 'the other account hid nothing here');
+
   assert.equal((await call('PUT', '/api/image', Buffer.from('<svg onload="alert(1)"/>'))).status, 415);
   assert.equal((await call('PUT', '/api/image', Buffer.alloc(10 * 1024 * 1024 + 1))).status, 413);
   for (const durationMs of [0, -1, '5', 1.5]) {

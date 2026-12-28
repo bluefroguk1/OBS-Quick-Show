@@ -43,10 +43,11 @@
   .spin { width: 24px; height: 24px; border: 3px solid rgb(255 255 255 / .35); border-top-color: #fff; border-radius: 50%; animation: spin .8s linear infinite; }
   @keyframes spin { to { transform: rotate(1turn); } }
   @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 4s; } }
-  #acts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
+  #size { margin: 6px 0 0; min-height: 1.5em; text-align: center; font-size: .85rem; color: var(--dim); } /* keeps its height, so the buttons don't move */
+  #acts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 6px; }
   #acts button { padding: 0; }
   #acts [aria-pressed=true] { background: var(--text); color: var(--card); }
-  #hide, #retry { width: 100%; margin-top: 12px; }
+  #hide, #retry { width: 100%; margin-top: 6px; }
   #hide { background: var(--live); border-color: var(--live); color: #fff; font-variant-numeric: tabular-nums; }
   #warn { margin: 10px 0 0; font-size: .875rem; color: var(--warn); }
   #warn:empty { display: none; }
@@ -54,7 +55,7 @@
   #recent button { position: relative; padding: 0; min-height: 0; aspect-ratio: 1; border-radius: 12px; overflow: hidden; }
   #recent [aria-pressed=true] { box-shadow: 0 0 0 3px var(--text); }
   #recent img { display: block; width: 100%; height: 100%; object-fit: cover; }
-  .from { position: absolute; left: 10px; bottom: 10px; display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 10px; background: var(--card); color: var(--text); border: 1px solid var(--line); font-size: .8rem; }
+  .from { position: absolute; left: 10px; bottom: 10px; display: flex; padding: 6px; border-radius: 10px; background: var(--card); color: var(--text); border: 1px solid var(--line); }
   .from svg { width: 16px; height: 16px; }
   #recent .from { left: 4px; bottom: 4px; padding: 3px; border-radius: 6px; }
   #pending { display: grid; gap: 9px; }
@@ -83,13 +84,14 @@
   <button id="pic" aria-label="Add an image: click, drop or paste">
     <span id="empty">Click, drop or paste an image</span>
     <img id="preview" alt="" hidden>
-    <span id="from" class="from" hidden>From shared link</span>
+    <span id="from" class="from" title="From shared link" hidden></span>
     <span id="add"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 8h.01M12.5 21h-6.5a3 3 0 0 1-3-3v-12a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v6.5M3 16l5-5c.928-.893 2.072-.893 3 0l4 4M14 14l1-1c.67-.644 1.45-.824 2.182-.54M16 19h6M19 16v6"/></svg></span>
     <span id="veil" hidden><span id="spin" class="spin"></span><span id="phase"></span><progress id="bar" max="1" value="0" aria-hidden="true"></progress></span>
   </button>
   <button id="paste" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5h-2a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-12a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2"/></svg>Paste</button>
   </div>
   <input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" aria-label="Image file" hidden>
+  <p id="size"></p>
   <div id="acts">
     <button data-ms="10000" aria-label="Show for 10 seconds" disabled>10s</button>
     <button data-ms="30000" aria-label="Show for 30 seconds" disabled>30s</button>
@@ -221,7 +223,7 @@
   }
 
   const peopleIcon = () => $('people').querySelector('svg').cloneNode(true);
-  $('from').prepend(peopleIcon());
+  $('from').append(peopleIcon());
 
   function renderPending(ids) {
     if (String(ids) === cards) return;
@@ -270,6 +272,9 @@
     if (src && $('preview').getAttribute('src') !== src) $('preview').src = src;
     $('preview').hidden = !src;
     $('from').hidden = !fromMod;
+    const { complete, naturalWidth, naturalHeight } = $('preview');
+    // Not while uploading: large images are made smaller first.
+    text('size', src && !upload && complete && naturalWidth ? `${naturalWidth} × ${naturalHeight} px` : '');
     $('empty').hidden = Boolean(src);
     $('pic').classList.toggle('full', Boolean(src));
     $('pic').classList.toggle('live', live && s.overlays > 0);
