@@ -78,6 +78,7 @@ test('load, show, hide and reshow', { timeout: 5000 }, async (t) => {
   const { id, overlayKey, overlays } = await control.until(() => true);
   assert.equal(overlays, 0);
   const source = `/o/${id}/${overlayKey}`;
+  assert.equal((await fetch(`${base}${source}?layer-width=1920&layer-height=1080`)).status, 200, 'the link dragged into OBS opens');
   const overlay = await follow(`${source}/events`);
   await control.until((s) => s.overlays === 1);
 

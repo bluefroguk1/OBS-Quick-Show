@@ -16,7 +16,7 @@
   h1 { font-size: 1.1rem; margin: 0; white-space: nowrap; }
   @media (max-width: 420px) { header h1 { font-size: 1rem; } #cog { margin-right: -10px; } }
   h2 { font-size: .85rem; font-weight: 400; color: var(--dim); margin: 18px 0 8px; }
-  button, input { font: inherit; color: inherit; background: none; border: 1px solid var(--line); border-radius: 8px; padding: 0 12px; min-height: 48px; }
+  button, input, #drag { font: inherit; color: inherit; background: none; border: 1px solid var(--line); border-radius: 8px; padding: 0 12px; min-height: 48px; }
   button { cursor: pointer; font-weight: 600; }
   button:disabled { cursor: not-allowed; color: var(--dim); border-color: transparent; background: var(--bg); }
   :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
@@ -43,11 +43,11 @@
   .spin { width: 24px; height: 24px; border: 3px solid rgb(255 255 255 / .35); border-top-color: #fff; border-radius: 50%; animation: spin .8s linear infinite; }
   @keyframes spin { to { transform: rotate(1turn); } }
   @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 4s; } }
-  #size { margin: 6px 0 0; min-height: 1.5em; text-align: center; font-size: .85rem; color: var(--dim); } /* keeps its height, so the buttons don't move */
-  #acts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 6px; }
+  #size { margin: 6px 0 -6px; min-height: 1.5em; text-align: right; font-size: .85rem; color: var(--dim); } /* keeps its height, so the buttons don't move */
+  #acts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
   #acts button { padding: 0; }
   #acts [aria-pressed=true] { background: var(--text); color: var(--card); }
-  #hide, #retry { width: 100%; margin-top: 6px; }
+  #hide, #retry { width: 100%; margin-top: 12px; }
   #hide { background: var(--live); border-color: var(--live); color: #fff; font-variant-numeric: tabular-nums; }
   #warn { margin: 10px 0 0; font-size: .875rem; color: var(--warn); }
   #warn:empty { display: none; }
@@ -69,7 +69,9 @@
   dialog h1 { font-size: 1.1rem; } dialog h2 { font-size: 1rem; font-weight: 600; color: var(--text); margin: 22px 0 4px; }
   dialog p { margin: 0 0 8px; font-size: .9rem; color: var(--dim); }
   .top { display: flex; justify-content: space-between; align-items: center; }
-  .row { display: flex; flex-wrap: wrap; gap: 8px; } .row button { flex: 1; white-space: nowrap; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; } .row > * { flex: 1; white-space: nowrap; }
+  #drag { display: flex; align-items: center; justify-content: center; font-weight: 600; text-decoration: none; cursor: grab; }
+  @media (hover: none), (pointer: coarse) { #drag { display: none; } }
   #link-acts { margin-top: 8px; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 </style>
@@ -109,8 +111,9 @@
 <dialog id="settings" aria-labelledby="settings-title">
   <div class="top"><h1 id="settings-title">Settings</h1><button id="close">Close</button></div>
   <h2 id="url-title">Browser source URL</h2>
+  <p>Source size: 1920 × 1080</p>
   <input id="url" readonly aria-labelledby="url-title">
-  <div class="row"><button data-copy="url">Copy URL</button><button id="new-url">Regenerate URL</button></div>
+  <div class="row"><a id="drag" tabindex="-1" title="Adds the source at 1920 × 1080">Drag into OBS</a><button data-copy="url">Copy URL</button><button id="new-url">Regenerate URL</button></div>
   <h2 id="link-title">Shareable link</h2>
   <p id="link-can"></p>
   <div id="link-box" hidden>
@@ -345,7 +348,10 @@
     $('chime').hidden = !s.modApproval;
     text('chime', localStorage.chime ? 'Turn off chime' : 'Turn on chime');
     const url = `${location.origin}/o/${s.id}/${s.overlayKey}`;
-    if ($('url').value !== url) $('url').value = url;
+    if ($('url').value !== url) {
+      $('url').value = url;
+      $('drag').href = `${url}?layer-name=OBS%20Quick%20Show&layer-width=1920&layer-height=1080`; // OBS reads these when a link is dropped on it
+    }
     const link = s.modKey ? `${location.origin}/mod/${s.id}/${s.modKey}` : '';
     if ($('link').value !== link) $('link').value = link;
     $('link-box').hidden = $('copy-link').hidden = $('pause-link').hidden = !link;
@@ -414,7 +420,8 @@
   });
 
   if (MOD) document.querySelector('[rel=manifest]').remove(); // its icon opens the streamer's page
-  $('cog').hidden = MOD;
+  $('cog').hidden = $('size').hidden = MOD;
+  $('drag').onclick = (e) => e.preventDefault(); // opening it here would count as a browser source
   $('cog').onclick = () => { $('settings-error').textContent = ''; $('settings').showModal(); };
   $('close').onclick = () => $('settings').close();
   for (const b of document.querySelectorAll('[data-copy]')) {

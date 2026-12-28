@@ -38,7 +38,7 @@ nano .env
 docker compose --profile tunnel up -d --build
 ```
 
-Open your address, log in, then copy the Browser source URL from Settings into OBS and set the source size to match your canvas.
+Open your address, log in, then open Settings and drag **Drag into OBS** onto OBS. It adds the source at 1920 × 1080. You can also paste the URL into a new Browser source and set that size yourself.
 
 If you already have a reverse proxy on the Pi, leave out `--profile tunnel` and point the proxy at `http://127.0.0.1:4455`. Turn off response buffering for it.
 
