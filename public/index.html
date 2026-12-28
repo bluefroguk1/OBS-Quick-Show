@@ -43,7 +43,6 @@
   .spin { width: 24px; height: 24px; border: 3px solid rgb(255 255 255 / .35); border-top-color: #fff; border-radius: 50%; animation: spin .8s linear infinite; }
   @keyframes spin { to { transform: rotate(1turn); } }
   @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 4s; } }
-  #size { margin: 6px 0 -6px; min-height: 1.5em; text-align: right; font-size: .85rem; color: var(--dim); } /* keeps its height, so the buttons don't move */
   #acts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
   #acts button { padding: 0; }
   #acts [aria-pressed=true] { background: var(--text); color: var(--card); }
@@ -93,7 +92,6 @@
   <button id="paste" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5h-2a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-12a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2"/></svg>Paste</button>
   </div>
   <input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp" aria-label="Image file" hidden>
-  <p id="size"></p>
   <div id="acts">
     <button data-ms="10000" aria-label="Show for 10 seconds" disabled>10s</button>
     <button data-ms="30000" aria-label="Show for 30 seconds" disabled>30s</button>
@@ -111,7 +109,7 @@
 <dialog id="settings" aria-labelledby="settings-title">
   <div class="top"><h1 id="settings-title">Settings</h1><button id="close">Close</button></div>
   <h2 id="url-title">Browser source URL</h2>
-  <p>Source size: 1920 × 1080</p>
+  <p>Set the source to 1920 × 1080 px in OBS.</p>
   <input id="url" readonly aria-labelledby="url-title">
   <div class="row"><a id="drag" tabindex="-1" title="Adds the source at 1920 × 1080">Drag into OBS</a><button data-copy="url">Copy URL</button><button id="new-url">Regenerate URL</button></div>
   <h2 id="link-title">Shareable link</h2>
@@ -275,9 +273,6 @@
     if (src && $('preview').getAttribute('src') !== src) $('preview').src = src;
     $('preview').hidden = !src;
     $('from').hidden = !fromMod;
-    const { complete, naturalWidth, naturalHeight } = $('preview');
-    // Not while uploading: large images are made smaller first.
-    text('size', src && !upload && complete && naturalWidth ? `${naturalWidth} × ${naturalHeight} px` : '');
     $('empty').hidden = Boolean(src);
     $('pic').classList.toggle('full', Boolean(src));
     $('pic').classList.toggle('live', live && s.overlays > 0);
@@ -420,7 +415,7 @@
   });
 
   if (MOD) document.querySelector('[rel=manifest]').remove(); // its icon opens the streamer's page
-  $('cog').hidden = $('size').hidden = MOD;
+  $('cog').hidden = MOD;
   $('drag').onclick = (e) => e.preventDefault(); // opening it here would count as a browser source
   $('cog').onclick = () => { $('settings-error').textContent = ''; $('settings').showModal(); };
   $('close').onclick = () => $('settings').close();
