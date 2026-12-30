@@ -7,7 +7,7 @@ Add one Browser source to OBS, once. Then load an image and tap **10s**, **30s**
 - Click, drop or paste an image (PNG, JPEG, GIF or WebP, up to 10 MB)
 - Pick a time while it's loading, and it shows as soon as it's ready
 - Reshow any of the last five images
-- Images are deleted after 24 hours
+- Images are deleted after 24 hours, or straight away with the X in the history
 - Only the Twitch accounts you allow can log in
 - Share a link so mods can add, show and hide images, with your approval if you want
 - Add it to your phone's Home Screen

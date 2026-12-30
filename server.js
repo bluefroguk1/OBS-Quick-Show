@@ -294,6 +294,16 @@ export function createApp(dataDir, config) {
     }
     const [, wanted] = /^GET \/api\/image\/([0-9a-f]{32})$/.exec(route) ?? [];
     if (wanted) return sendImage(authorize(), wanted, { withPending: true });
+    const [, unwanted] = /^DELETE \/api\/image\/([0-9a-f]{32})$/.exec(route) ?? [];
+    if (unwanted && !asMod) {
+      const channel = authorize();
+      const state = load(channel);
+      if (!state.images.some((i) => i.id === unwanted)) throw new HttpError(404, 'That image has been deleted.');
+      // Deleting the loaded image also takes it off the stream.
+      save(channel, { ...state, images: state.images.filter((i) => i.id !== unwanted), ...(state.current === unwanted ? { current: null, ...HIDDEN } : {}) });
+      rmSync(path(channel, unwanted), { force: true });
+      return done();
+    }
     if (route === 'PUT /api/overlay-link' && !asMod) {
       const id = authorize();
       const channel = channels.get(id);

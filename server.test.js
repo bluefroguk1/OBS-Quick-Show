@@ -123,6 +123,31 @@ test('load, show, hide and reshow', { timeout: 5000 }, async (t) => {
   assert.equal((await fetch(`${base}/o/${id}/${after.overlayKey}/image/${first}`)).status, 200, 'URLs from earlier versions');
 });
 
+test('deleting an image from the history removes it from the server', { timeout: 5000 }, async (t) => {
+  const dir = tempDir(t);
+  const { base, call, follow } = await start(t, dir);
+  const control = await follow('/api/events');
+  await call('PUT', '/api/mod-link');
+  const { id, overlayKey, modKey } = await control.until((s) => s.modKey);
+  const [kept, gone] = [await upload(call), await upload(call)];
+  await call('PUT', '/api/show', { image: gone });
+  const joined = await fetch(`${base}/mod/${modKey}`, { redirect: 'manual' });
+  const sam = joined.headers.get('set-cookie').split(';')[0];
+  assert.equal((await call('DELETE', `/mod/api/image/${gone}`, undefined, sam)).status, 404, 'only the owner can delete');
+  assert.equal((await call('DELETE', `/api/image/${gone}`, undefined, '')).status, 401);
+  assert.equal(existsSync(join(dir, id, gone)), true);
+
+  assert.equal((await call('DELETE', `/api/image/${gone}`)).status, 204);
+  const state = await control.until((s) => s.images.length === 1 && s.current === null);
+  assert.deepEqual([state.images, state.current, state.showAt], [[kept], null, null], 'taken off the stream');
+  assert.equal(existsSync(join(dir, id, gone)), false, 'the file is gone from disk');
+  assert.doesNotMatch(readFileSync(join(dir, id, 'state.json'), 'utf8'), new RegExp(gone));
+  assert.equal((await call('GET', `/api/image/${gone}`)).status, 404);
+  assert.equal((await fetch(`${base}/o/${overlayKey}/image/${gone}`)).status, 404);
+  assert.equal(existsSync(join(dir, id, kept)), true);
+  assert.equal((await call('DELETE', `/api/image/${gone}`)).status, 404);
+});
+
 test('Twitch login and log out', { timeout: 5000 }, async (t) => {
   const dir = tempDir(t);
   const { base, call, follow, login } = await start(t, dir);
