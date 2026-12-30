@@ -57,6 +57,13 @@ async function readJson(req) {
 }
 
 const newKey = () => randomBytes(16).toString('hex');
+// The key in a browser source URL or shareable link: 8 characters, leaving out the look-alikes 0/o and 1/l.
+const shortKey = () => Array.from(randomBytes(8), (b) => 'abcdefghijkmnpqrstuvwxyz23456789'[b % 32]).join('');
+const KEY = '(?:[a-z2-9]{8}|[0-9a-f]{32})'; // 32: keys made by earlier versions
+// URLs made by earlier versions have the channel ID before the key.
+const OVERLAY_URL = new RegExp(`^/o/(?:([0-9a-f]{32})/(?=${KEY}(?:/|$)))?(${KEY})(/events|/ready|/image/([0-9a-f]{32}))?$`);
+const MOD_URL = new RegExp(`^/mod/(?:([0-9a-f]{32})/)?(${KEY})$`);
+const MOD_COOKIE = new RegExp(`(?:^|; )mod=([0-9a-f]{32})\\.(${KEY})\\.([0-9a-f]{32})(?:;|$)`);
 const EVENTS = { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'x-accel-buffering': 'no' };
 const sendEvent = (res, data) => res.write(`data: ${JSON.stringify(data)}\n\n`);
 // An EventSource can't see an error status, so a dead link is reported in the stream.
@@ -80,6 +87,9 @@ export function createApp(dataDir, config) {
     try { return { ...EMPTY, ...JSON.parse(readFileSync(path(id, 'state.json'))) }; }
     catch (e) { if (e.code === 'ENOENT') return EMPTY; throw e; }
   }
+  // Whose key this is. shortcut: reads every channel, index the keys if there are ever many.
+  const owner = (field, key) => readdirSync(dataDir, { withFileTypes: true })
+    .find((entry) => entry.isDirectory() && load(entry.name)[field] === key)?.name;
   function save(id, state) {
     mkdirSync(path(id), { recursive: true });
     writeJson(path(id, 'state.json'), state);
@@ -154,7 +164,7 @@ export function createApp(dataDir, config) {
 
   // The cookie holds the channel, the link's key and a random visitor ID.
   function modAccess(req) {
-    const [, id, key, visitor] = /(?:^|; )mod=([0-9a-f]{32})\.([0-9a-f]{32})\.([0-9a-f]{32})(?:;|$)/.exec(req.headers.cookie ?? '') ?? [];
+    const [, id, key, visitor] = MOD_COOKIE.exec(req.headers.cookie ?? '') ?? [];
     const state = id && load(id);
     return state?.modKey === key && key ? { id, visitor, paused: state.modPaused } : null;
   }
@@ -225,7 +235,8 @@ export function createApp(dataDir, config) {
 
     if (req.method === 'GET' && (url === '/mod' || url.startsWith('/mod/')) && !asMod) {
       const access = modAccess(req);
-      const [, id, key] = /^\/mod\/([0-9a-f]{32})\/([0-9a-f]{32})$/.exec(url) ?? [];
+      const [, named, key] = MOD_URL.exec(url) ?? [];
+      const id = named ?? (key && owner('modKey', key));
       if (id && load(id).modKey === key) {
         // Redirect so the key doesn't stay in the address bar.
         return redirect('/mod', cookie(`mod=${id}.${key}.${access?.visitor ?? newKey()}`, '/mod', 365 * 24 * 60 * 60 * 1000));
@@ -241,9 +252,10 @@ export function createApp(dataDir, config) {
       return send(200, image.type, readFileSync(path(id, imageId)), { 'cache-control': 'private, max-age=86400, immutable' });
     };
 
-    const [, id, key, rest, imageId] = /^\/o\/([0-9a-f]{32})\/([0-9a-f]{32})(\/events|\/ready|\/image\/([0-9a-f]{32}))?$/.exec(url) ?? [];
+    const [, named, key, rest, imageId] = OVERLAY_URL.exec(url) ?? [];
+    const id = named ?? (key && owner('overlayKey', key));
     const valid = id && load(id).overlayKey === key;
-    if (id && req.method === 'GET') {
+    if (key && req.method === 'GET') {
       // Served for a dead URL too: it stays blank, where an error page would show up on stream.
       if (!rest) return send(200, 'text/html; charset=utf-8', page('overlay.html'));
       if (rest === '/events') {
@@ -267,7 +279,7 @@ export function createApp(dataDir, config) {
       const session = !asMod && getSession(req);
       if (session) {
         const state = load(session.id);
-        if (!state.overlayKey) save(session.id, { ...state, overlayKey: newKey() });
+        if (!state.overlayKey) save(session.id, { ...state, overlayKey: shortKey() });
         return watch(session.id, 'controls', res, { session: session.key, login: session.login });
       }
       const access = asMod && modAccess(req);
@@ -288,13 +300,13 @@ export function createApp(dataDir, config) {
       for (const page of channel?.overlays ?? []) revoke(page);
       channel?.overlays.clear();
       if (channel) channel.ready = null;
-      save(id, { ...load(id), overlayKey: newKey() });
+      save(id, { ...load(id), overlayKey: shortKey() });
       return done();
     }
     if (route === 'PUT /api/mod-link' && !asMod) {
       const id = authorize();
       kickMods(id);
-      save(id, { ...load(id), modKey: newKey() });
+      save(id, { ...load(id), modKey: shortKey() });
       return done();
     }
     if (route === 'PUT /api/mod-paused' && !asMod) {

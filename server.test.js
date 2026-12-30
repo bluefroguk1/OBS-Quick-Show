@@ -77,7 +77,8 @@ test('load, show, hide and reshow', { timeout: 5000 }, async (t) => {
   const control = await follow('/api/events');
   const { id, overlayKey, overlays } = await control.until(() => true);
   assert.equal(overlays, 0);
-  const source = `/o/${id}/${overlayKey}`;
+  assert.match(overlayKey, /^[a-km-np-z2-9]{8}$/);
+  const source = `/o/${overlayKey}`;
   assert.equal((await fetch(`${base}${source}?layer-width=1920&layer-height=1080`)).status, 200, 'the link dragged into OBS opens');
   const overlay = await follow(`${source}/events`);
   await control.until((s) => s.overlays === 1);
@@ -118,7 +119,8 @@ test('load, show, hide and reshow', { timeout: 5000 }, async (t) => {
   assert.equal(after.current, first);
   await (await follow(`${source}/events`)).until((s) => s.revoked);
   assert.equal((await fetch(`${base}${source}/image/${first}`)).status, 404);
-  assert.equal((await fetch(`${base}/o/${id}/${after.overlayKey}/image/${first}`)).status, 200);
+  assert.equal((await fetch(`${base}/o/${after.overlayKey}/image/${first}`)).status, 200);
+  assert.equal((await fetch(`${base}/o/${id}/${after.overlayKey}/image/${first}`)).status, 200, 'URLs from earlier versions');
 });
 
 test('Twitch login and log out', { timeout: 5000 }, async (t) => {
@@ -268,6 +270,10 @@ test('shareable link: control, count, and kick out on regenerate', { timeout: 50
   assert.equal((await open(modKey)).status, 403);
   await (await follow('/mod/api/events', sam)).until((s) => s.revoked);
   assert.equal((await open(after.modKey)).status, 302);
+  const short = await fetch(`${base}/mod/${after.modKey}`, { redirect: 'manual' });
+  assert.equal(short.status, 302);
+  const cookie = short.headers.get('set-cookie').split(';')[0];
+  assert.equal((await call('DELETE', '/mod/api/show', undefined, cookie)).status, 204);
 });
 
 test('a request started before the link was replaced is refused', { timeout: 5000 }, async (t) => {

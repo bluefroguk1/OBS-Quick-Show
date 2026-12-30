@@ -342,12 +342,12 @@
     if (document.title !== title) document.title = title;
     $('chime').hidden = !s.modApproval;
     text('chime', localStorage.chime ? 'Turn off chime' : 'Turn on chime');
-    const url = `${location.origin}/o/${s.id}/${s.overlayKey}`;
+    const url = `${location.origin}/o/${s.overlayKey}`;
     if ($('url').value !== url) {
       $('url').value = url;
       $('drag').href = `${url}?layer-name=OBS%20Quick%20Show&layer-width=1920&layer-height=1080`; // OBS reads these when a link is dropped on it
     }
-    const link = s.modKey ? `${location.origin}/mod/${s.id}/${s.modKey}` : '';
+    const link = s.modKey ? `${location.origin}/mod/${s.modKey}` : '';
     if ($('link').value !== link) $('link').value = link;
     $('link-box').hidden = $('copy-link').hidden = $('pause-link').hidden = !link;
     text('pause-link', s.modPaused ? 'Unpause link' : 'Pause link');
